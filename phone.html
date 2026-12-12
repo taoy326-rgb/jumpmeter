@@ -36,6 +36,8 @@
   .bar i { display:block; height:100%; width:0; background:var(--accent); transition:width .2s; }
   #status { margin-top:8px; font-size:14px; color:var(--muted); min-height:1.5em; }
   #status.ok { color:var(--accent); } #status.bad { color:var(--bad); }
+  .connline { font-size:14px; margin:0 0 4px; color:var(--muted); } .connline.ok { color:var(--accent); } .connline.bad { color:var(--bad); }
+  .diag { font-size:12px; color:var(--muted); margin:0 0 12px; }
   .hidden { display:none !important; }
   .foot { color:var(--muted); font-size:12px; text-align:center; margin-top:18px; }
 </style>
@@ -59,6 +61,8 @@
 </div>
 
 <div class="card">
+  <div class="connline" id="connLine">正在连接电脑…</div>
+  <div class="diag" id="diag"></div>
   <label class="pick">
     <input type="file" id="file" accept="video/*,.mov,.mp4,.m4v">
     <span class="big" id="pickTitle">选择视频</span>
@@ -91,27 +95,58 @@ const setStatus = (t, cls = '') => { $('status').textContent = t; $('status').cl
 const mb = b => (b / 1048576).toFixed(b < 10485760 ? 1 : 0) + ' MB';
 
 // ---- connect to the PC page (WebRTC data channel via PeerJS) ----
-let conn = null, connReady = false, onMsg = null;
+// Three steps, each shown on the page so a failure says where it stopped:
+//   ① 连接服务器 (PeerJS signaling) → ② 找到电脑 (the PC page's id) → ③ 建立直连 (WebRTC ICE between phone and PC)
+let conn = null, connReady = false, onMsg = null, peer = null, attempt = 0, connTimer = null;
+const steps = { srv: '…', pc: '…', ice: '…' };
+function showSteps() {
+  const mark = v => v === 'ok' ? '<b style="color:var(--accent)">✓</b>' : v === 'bad' ? '<b style="color:var(--bad)">✗</b>' : '<span style="color:var(--muted)">' + v + '</span>';
+  $('diag').innerHTML = `① 连接服务器 ${mark(steps.srv)}　② 找到电脑 ${mark(steps.pc)}　③ 建立直连 ${mark(steps.ice)}`;
+}
+function setConn(text, cls = '') { $('connLine').textContent = text; $('connLine').className = 'connline ' + cls; }
+const ICE_HELP = '手机和电脑之间连不通。请检查：① 两边连的是同一个 Wi-Fi（不是访客网络，手机不要用流量）；② 电脑上的 VPN / 加速器 / 代理先关掉；③ 然后刷新电脑页面，重新扫码。';
 function connectPC() {
-  if (!PC_ID) { setStatus('二维码不完整：请在电脑上打开 JumpMeter，用手机重新扫「手机扫码上传」的二维码。', 'bad'); return; }
-  if (typeof Peer === 'undefined') { setStatus('上传组件没加载成功，请刷新本页。', 'bad'); return; }
-  setStatus('正在连接电脑…');
-  const peer = new Peer(Object.assign({ debug: 1 }, PEER_OPTS));
-  const slow = setTimeout(() => { if (!connReady) setStatus('连接电脑比较慢…请确认电脑上的 JumpMeter 页面还开着；手机和电脑连同一个 Wi-Fi 会更快更稳。'); }, 12000);
-  peer.on('open', () => {
-    conn = peer.connect(PC_ID, { serialization: 'raw', reliable: true });
-    conn.on('open', () => { connReady = true; clearTimeout(slow); conn.send(JSON.stringify({ t: 'hello' })); });
+  if (!PC_ID) { setConn('二维码不完整：请在电脑上打开 JumpMeter，用手机重新扫「手机扫码上传」的二维码。', 'bad'); return; }
+  if (typeof Peer === 'undefined') { setConn('上传组件没加载成功，请刷新本页。', 'bad'); return; }
+  attempt++; clearTimeout(connTimer);
+  if (peer) { try { peer.destroy(); } catch {} }
+  steps.srv = '连接中'; steps.pc = '…'; steps.ice = '…'; showSteps();
+  setConn(attempt > 1 ? `正在重新连接电脑（第 ${attempt} 次）…` : '正在连接电脑…');
+  const me = peer = new Peer(Object.assign({ debug: 1 }, PEER_OPTS));
+  // no connection after 20 s → try once more by itself, then explain which step is stuck
+  connTimer = setTimeout(() => {
+    if (connReady || me !== peer) return;
+    if (attempt < 2) return connectPC();
+    if (steps.srv !== 'ok') setConn('连不上服务器：手机现在可能上不了网，或网络屏蔽了连接服务。换个网络（比如关掉 Wi-Fi 用流量试一次）或刷新本页重试。', 'bad');
+    else if (steps.ice !== 'ok') { steps.ice = 'bad'; showSteps(); setConn(ICE_HELP, 'bad'); }
+  }, 20000);
+  me.on('open', () => {
+    if (me !== peer) return;
+    steps.srv = 'ok'; steps.pc = '查找中'; showSteps();
+    conn = me.connect(PC_ID, { serialization: 'raw', reliable: true });
+    const pc = conn.peerConnection;
+    if (pc) {
+      pc.addEventListener('iceconnectionstatechange', () => {
+        const st = pc.iceConnectionState;
+        if (st === 'checking') { steps.pc = 'ok'; steps.ice = '连接中'; showSteps(); }   // the PC answered
+        else if (st === 'connected' || st === 'completed') { steps.ice = 'ok'; showSteps(); }
+        else if (st === 'failed') { steps.ice = 'bad'; showSteps(); if (!connReady) setConn(ICE_HELP, 'bad'); }
+      });
+    }
+    conn.on('open', () => { connReady = true; clearTimeout(connTimer); steps.pc = steps.ice = 'ok'; showSteps(); conn.send(JSON.stringify({ t: 'hello' })); });
     conn.on('data', d => { let m; try { m = JSON.parse(d); } catch { return; }
-      if (m.t === 'ready') setStatus('✓ 已连接电脑，选择视频后点上传。', 'ok');
-      else if (m.t === 'busy') setStatus('电脑正在接收另一段视频，请稍后再传。', 'bad');
+      if (m.t === 'ready') setConn('✓ 已连接电脑，选择视频后点上传。', 'ok');
+      else if (m.t === 'busy') setConn('电脑正在接收另一段视频，请稍后再传。', 'bad');
       if (onMsg) onMsg(m); });
-    conn.on('close', () => { connReady = false; if (!busy) setStatus('和电脑的连接断开了：电脑上的页面关掉或刷新后，需要重新扫码。', 'bad'); else if (onMsg) onMsg({ t: 'closed' }); });
+    conn.on('close', () => { connReady = false; if (onMsg) onMsg({ t: 'closed' }); setConn('和电脑的连接断开了：电脑上的页面关掉或刷新后，需要重新扫码。', 'bad'); });
   });
-  peer.on('error', err => {
-    clearTimeout(slow);
-    if (err.type === 'peer-unavailable') setStatus('二维码已失效（电脑上的页面关掉或刷新过）。请在电脑上重新扫码。', 'bad');
-    else if (err.type === 'browser-incompatible') setStatus('这个浏览器不支持，请用 Safari 或 Chrome 打开。微信里打不开的话，点右上角「…」→ 在浏览器打开。', 'bad');
-    else if (!connReady) setStatus('连不上电脑（' + err.type + '），请刷新本页重试。', 'bad');
+  me.on('error', err => {
+    if (me !== peer) return;
+    console.warn('peer error', err.type, err);
+    if (err.type === 'peer-unavailable') { clearTimeout(connTimer); steps.pc = 'bad'; showSteps(); setConn('找不到电脑：二维码已失效（电脑上的页面关掉或刷新过）。请在电脑上刷新 JumpMeter 后重新扫码。', 'bad'); }
+    else if (err.type === 'browser-incompatible') { clearTimeout(connTimer); setConn('这个浏览器不支持，请用 Safari 或 Chrome 打开。微信里打不开的话，点右上角「…」→ 在浏览器打开。', 'bad'); }
+    else if (['network', 'server-error', 'socket-error', 'socket-closed'].includes(err.type) && !connReady) { steps.srv = 'bad'; showSteps(); setConn('连不上服务器（' + err.type + '），正在重试…', 'bad'); }
+    else if (!connReady) setConn('连接出错（' + err.type + '），正在重试…', 'bad');
   });
 }
 connectPC();
@@ -198,7 +233,7 @@ $('file').addEventListener('change', async e => {
 
 $('send').addEventListener('click', async () => {
   if (!file || busy) return;
-  if (!connReady) { setStatus('还没连上电脑，请稍等或刷新本页重新连接。', 'bad'); return; }
+  if (!connReady) { setStatus('还没连上电脑，看上面的连接状态；也可以刷新本页重新连接。', 'bad'); return; }
   busy = true; $('send').disabled = true; $('file').disabled = true;
   $('bar').classList.remove('hidden'); $('barFill').style.width = '0';
   setStatus('正在上传…请保持本页在前台，不要锁屏。');

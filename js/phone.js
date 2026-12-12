@@ -10,7 +10,7 @@ const PHONE_PAGE = window.JM_PHONE_PAGE || 'https://taoy326-rgb.github.io/jumpme
 // ↓ PeerJS 信令服务器，留空 = 用 PeerJS 免费公共服务器（0.peerjs.com）。以后可以换成自己的。
 const PEER_OPTS = window.JM_PEER_OPTS || {};
 
-let phonePeer = null, phoneId = null, phoneRx = null, phoneRetryTimer = null;
+let phonePeer = null, phoneId = null, phoneRx = null, phoneRetryTimer = null, phoneKeepTimer = null;
 const PHONE_ICON = $('upQr').innerHTML;
 const escapeHtmlP = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const mbP = b => (b / 1048576).toFixed(1) + ' MB';
@@ -58,6 +58,13 @@ function phoneStart() {
   peer.on('open', pid => { if (peer !== phonePeer) return; phoneId = pid; phoneRenderQR(); });
   peer.on('connection', conn => phoneAccept(conn));
   peer.on('disconnected', () => { if (peer === phonePeer && !peer.destroyed) setTimeout(() => { try { peer.reconnect(); } catch {} }, 1500); });
+  // keep the QR code usable: the signaling socket can drop after the laptop sleeps or the network changes
+  clearInterval(phoneKeepTimer);
+  phoneKeepTimer = setInterval(() => {
+    if (peer !== phonePeer) return clearInterval(phoneKeepTimer);
+    if (peer.destroyed) { phoneId = null; phoneStart(); }
+    else if (peer.disconnected) { try { peer.reconnect(); } catch {} }
+  }, 10000);
   peer.on('error', err => {
     if (peer !== phonePeer) return;
     console.warn('[phone] peer error', err.type, err);
@@ -69,8 +76,14 @@ function phoneStart() {
 }
 
 function phoneAccept(conn) {
-  let rx = null;
-  conn.on('open', () => { if (phoneRx) conn.send(JSON.stringify({ t: 'busy' })); else conn.send(JSON.stringify({ t: 'ready' })); });
+  let rx = null, opened = false;
+  if (!phoneRx) phoneStatus('手机正在连接…');
+  const pc = conn.peerConnection;
+  if (pc) pc.addEventListener('iceconnectionstatechange', () => {
+    if (pc.iceConnectionState === 'failed' && !opened && !phoneRx)
+      phoneStatus('手机连不上这台电脑（直连不通）。请确认手机和电脑连同一个 Wi-Fi（不是访客网络），并关掉电脑上的 VPN / 加速器 / 代理，然后刷新本页重新扫码。', true);
+  });
+  conn.on('open', () => { opened = true; if (phoneRx) conn.send(JSON.stringify({ t: 'busy' })); else conn.send(JSON.stringify({ t: 'ready' })); });
   conn.on('data', data => {
     if (typeof data === 'string') {
       let m; try { m = JSON.parse(data); } catch { return; }
