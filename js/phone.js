@@ -36,14 +36,14 @@ function phoneRenderQR() {
   const url = PHONE_PAGE + '#' + phoneId;
   $('upPhone').classList.remove('off'); $('upQr').classList.add('on');
   $('upQr').innerHTML = qrSvg(url, 'qr');
-  $('upPhoneSub').textContent = '用手机相机或微信扫码';
+  $('upPhoneSub').textContent = '用手机相机或微信扫码 · 点二维码放大';
+  $('qrZoomCode').innerHTML = qrSvg(url, 'qr-big');
   if (!phoneRx) phoneStatus('等待手机上传…传完会自动载入');
   $('phoneHelpBody').innerHTML = `<ol>
-      <li>用手机相机（或微信）扫二维码，打开上传页。</li>
+      <li>用手机相机（或微信）扫二维码（点小二维码可以放大），打开上传页。</li>
       <li>选视频、点上传，传完这里会<b>自动载入</b>。</li>
       <li>手机和电脑最好连<b>同一个 Wi-Fi</b>，传得最快。</li>
     </ol>${IOS_TIP}
-    <span class="ph-big">${qrSvg(url, 'qr-big')}</span>
     <p class="note">视频从手机直接点对点传到这个网页（加密），不上传到任何云端，也不压缩。关掉或刷新本页后二维码会变，需要重新扫。</p>`;
 }
 
@@ -112,6 +112,7 @@ async function phoneFinish(rx) {
   if (!currentFile) phoneLoad(f); else phoneOffer(f);
 }
 function phoneOffer(f) {
+  qrZoomClose();
   phoneStatus(`收到手机视频「${f.name}」`, true);
   const t = $('phoneToast');
   t.innerHTML = `<span>📱 收到手机视频「${escapeHtmlP(f.name)}」</span><button class="cta" id="phoneToastGo">载入分析</button><button class="ghost" id="phoneToastNo">稍后</button>`;
@@ -120,6 +121,7 @@ function phoneOffer(f) {
   $('phoneToastNo').onclick = () => { t.hidden = true; };
 }
 async function phoneLoad(f) {
+  qrZoomClose();
   loadFile(f);
   phoneStatus(`已载入手机视频「${f.name}」 · 可以继续扫码传下一段`, true);
   $('phoneNote').hidden = true;
@@ -132,9 +134,17 @@ async function phoneLoad(f) {
   }
 }
 
-// Clicking the phone tile opens the instructions (bigger QR code, iPhone tips); retries when not ready.
-const phoneTileClick = () => { if (!phoneId && !phoneRetryTimer) phoneStart(); $('phoneHelp').open = true; };
+// Clicking the small QR code opens a big one on top of the page; click outside it, the × button or Esc to close.
+const qrZoomOpen = () => { $('qrZoom').hidden = false; };
+const qrZoomClose = () => { $('qrZoom').hidden = true; };
+const phoneTileClick = () => {
+  if (phoneId) qrZoomOpen();
+  else { if (!phoneRetryTimer) phoneStart(); $('phoneHelp').open = true; }
+};
 $('upPhone').onclick = phoneTileClick;
 $('upPhone').onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); phoneTileClick(); } };
+$('qrZoom').onclick = e => { if (!e.target.closest('.qr-zoom-box')) qrZoomClose(); };
+$('qrZoomX').onclick = qrZoomClose;
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('qrZoom').hidden) qrZoomClose(); });
 window.addEventListener('beforeunload', () => { try { phonePeer && phonePeer.destroy(); } catch {} });
 phoneStart();
