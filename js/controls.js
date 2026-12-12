@@ -229,9 +229,7 @@ function renderHeroStatus() {
   if (ccState) pills.push(`<span class="hs-pill ${ccState.level === 'ok' ? 'ok' : 'warn'}">${ccState.text}</span>`);
   const done = (cf === '高' && ccState && ccState.level === 'ok') || manual;
   const sus = a && a.suspect;
-  const noBoxH = isBoxMode() && !(parseFloat($('boxH').value) > 0);
-  if (noBoxH) pills.push('<span class="hs-tag warn">未填箱子高度 · 结果可能偏低</span>');
-  else pills.push(sus ? '<span class="hs-tag bad">可疑 · 不计入成绩</span>' : done ? `<span class="hs-tag ok">${manual ? '已人工确认' : '结果可靠'}</span>` : '<span class="hs-tag warn">待复核：请逐帧核对起跳 / 落地帧</span>');
+  pills.push(sus ? '<span class="hs-tag bad">可疑 · 不计入成绩</span>' : done ? `<span class="hs-tag ok">${manual ? '已人工确认' : '结果可靠'}</span>` : '<span class="hs-tag warn">待复核：请逐帧核对起跳 / 落地帧</span>');
   $('heroStatus').innerHTML = pills.join('');
 }
 
@@ -250,19 +248,6 @@ function flightTime(tk, ld, j) {
 // apex t_up are tied by h = g·t_up²/2 (needs no scale). Take-off = sub-frame toe-off from the foot speed (auto marks)
 // or the middle of the frame after the last ground frame (edited marks); apex = vertex of the hip parabola (jumpApex()).
 // One frame of take-off error moves h by g·t_up/fps (≈ 6 cm at 50 fps), twice the flight-time method → film fast.
-// hip-to-lowest-foot distance in leg lengths (hip→knee→ankle) in one frame: a ratio inside a single frame, so the
-// distance from the camera cancels out. Tells how bent the legs are at take-off vs on touching the box.
-function legRatio(idx) {
-  for (const k of [idx, idx - 1, idx + 1]) {
-    const p = lmAt(k); if (!p) continue;
-    const W = video.videoWidth || 1, H = video.videoHeight || 1, L = p.lm, P = i => [L[i].x * W, L[i].y * H];
-    const d = (a, b) => Math.hypot(P(a)[0] - P(b)[0], P(a)[1] - P(b)[1]);
-    const legPx = (d(23, 25) + d(25, 27) + d(24, 26) + d(26, 28)) / 2;
-    const hipY = (P(23)[1] + P(24)[1]) / 2, footY = Math.max(...[29, 30, 31, 32].map(i => P(i)[1]));
-    if (legPx > 0) return (footY - hipY) / legPx;
-  }
-  return null;
-}
 function boxCalc(j, tk = j && j.takeoff, ld = j && j.landing) {
   if (tk == null || ld == null || ld <= tk + 1) return null;
   const F = fps(), ap = jumpApex(j, tk, ld);
@@ -275,25 +260,39 @@ function boxCalc(j, tk = j && j.takeoff, ld = j && j.landing) {
   if (ap && ap.src !== 'mid') { tUp = ap.t - tT; if (tUp > 0) asc = G * tUp * tUp / 2 * 100; else tUp = null; }
   const cc = series ? crossCheck(null, tk, ld, j) : null;
   const hip = cc && !cc.reason && cc.hipRise != null && !cc.frontal ? cc.hipRise : null;
-  // (B) box height + timing (when the box height is entered). At the moment the feet touch the box the body has risen
-  // r = box height − (leg-ratio at take-off − leg-ratio at contact) × leg length, after a free flight of Δt seconds:
-  // r = v0·Δt − g·Δt²/2 → v0 → h = v0²/(2g). Uses only times and one-frame ratios, so camera angle and distance don't
-  // matter, and it is not very sensitive to the contact frame (contact is close to the apex).
-  const Bcm = parseFloat($('boxH') && $('boxH').value);
-  let bh = null;
-  if (Bcm > 0) {
-    const st = parseFloat($('stature').value), legM = 0.49 * (st > 0 ? st : 172) / 100;
-    const rT = legRatio(tk), rC = legRatio(ld);
-    const dPost = rT != null && rC != null ? Math.max(-0.4, Math.min(0.8, (rT - rC) * legM)) : 0;
-    const r = Bcm / 100 - dPost, h = dt => { const v0 = (r + G * dt * dt / 2) / dt; return v0 * v0 / (2 * G) * 100; };
-    const dt = (ld - 0.5) / F - tT;
-    if (dt > 0.08 && r > 0) bh = { h: h(dt), r: r * 100, dPost: dPost * 100, dt, posture: rT != null && rC != null, err: Math.max(Math.abs(h(dt + 1 / F) - h(dt)), dt - 1 / F > 0.05 ? Math.abs(h(dt - 1 / F) - h(dt)) : 0) };
+  // (B) the same with the whole-body centre of mass instead of the hips. In the air the arms swing and the legs tuck,
+  // so the hips peak earlier than the body as a whole; the centre of mass (segment-weighted landmarks, de Leva 1996)
+  // is what follows the free-fall parabola. On the two real normal jumps with full landmarks it read 35.3 / 42.9 cm vs
+  // flight time 42.4 / 40.0 (hips: 32.6 / 38.8).
+  let comAsc = null, tCom = null;
+  if (series) {
+    const P = series.filter(p => p.idx > tk && p.idx < ld && p.lm).map(p => ({ t: p.idx / F, y: bodyCom(p.lm) })).filter(p => p.y != null);
+    if (P.length >= 4) {
+      const f = fitParabola(P);
+      if (f && f.a > 0) { const tv = f.t0 - f.b / (2 * f.a); if (tv > tT && tv < (ld + 1) / F) { tCom = tv - tT; comAsc = G * tCom * tCom / 2 * 100; } }
+    }
   }
-  if (bh) return { h: bh.h, method: 'boxh', bh, asc, hip, combined: false, cc, tUp, subTake: subT, apex: ap, err: bh.err };
-  if (asc == null) return null;
-  // without the box height: mean of the ascent-time and hip-rise methods when they agree, else ascent time alone
-  const agree = hip != null && Math.abs(hip - asc) <= Math.max(3, 0.15 * asc);
-  return { h: agree ? (asc + hip) / 2 : asc, method: agree ? 'mean' : 'ascent', asc, hip, combined: agree, cc, tUp, subTake: subT, apex: ap, err: G * tUp / F * 100 * (agree ? 0.5 : 1) };
+  const main = comAsc ?? asc;
+  if (main == null) return null;
+  const tMain = comAsc != null ? tCom : tUp;
+  // box height (optional) is only a plausibility check: the feet rise by the box height, the body by h, so the legs
+  // must have tucked by about (box − h) — a box jump onto 75 cm doesn't need a 75 cm jump.
+  const Bcm = parseFloat($('boxH') && $('boxH').value);
+  const tuck = Bcm > 0 ? Bcm - main : null;
+  return { h: main, method: comAsc != null ? 'com' : 'ascent', asc, comAsc, hip, cc, tUp: tMain, tUpHip: tUp, subTake: subT, apex: ap,
+           tuck, boxCm: Bcm > 0 ? Bcm : null, err: G * tMain / F * 100 };
+}
+// whole-body centre of mass, image y in normalized units (de Leva 1996 segment masses / CoM positions)
+const COM_SEG = [[0.0694, [7, 8], [7, 8], 0], [0.4346, [11, 12], [23, 24], 0.4486], [0.0271, [11], [13], 0.5772], [0.0271, [12], [14], 0.5772],
+  [0.0162, [13], [15], 0.4574], [0.0162, [14], [16], 0.4574], [0.0061, [15], [17, 19], 0.79], [0.0061, [16], [18, 20], 0.79],
+  [0.1416, [23], [25], 0.4095], [0.1416, [24], [26], 0.4095], [0.0433, [25], [27], 0.4459], [0.0433, [26], [28], 0.4459],
+  [0.0137, [29], [31], 0.44], [0.0137, [30], [32], 0.44]];
+function bodyCom(lm) {
+  if (!lm || lm.length < 33) return null;
+  const y = ix => ix.reduce((s, i) => s + lm[i].y, 0) / ix.length;
+  let s = 0, m = 0;
+  for (const [mass, a, b, f] of COM_SEG) { const ya = y(a), yb = y(b); s += mass * (ya + f * (yb - ya)); m += mass; }
+  return s / m;
 }
 function computeBox() {
   const j = sel >= 0 ? jumps[sel] : null, b = boxCalc(j, takeoffIdx, landingIdx);
@@ -303,15 +302,11 @@ function computeBox() {
   const boxCm = cc && !cc.reason && cc.boxCm != null ? cc.boxCm : null;
   // no box height: the hip-curve methods depend on the camera angle and read far too low on oblique / low footage
   // (jump box/2.mov: 37.8 cm vs 54.2 cm with the 75 cm box entered)
-  $('detail').innerHTML = (b.method !== 'boxh' ? '<span style="color:var(--warn)"><b>还没填箱子高度</b>：现在是按髋部曲线估算的，斜着或贴地拍时会明显偏低。请在左侧「箱子高度」填上（如 75），结果会自动更新。</span><br>' : '') +
-    (b.method === 'boxh'
-      ? `起跳帧 ${takeoffIdx} → 落箱帧 ${landingIdx}，用时 ${(b.bh.dt * 1000).toFixed(0)} ms @ ${fps()} fps<br>` +
-        `箱高法：箱子 ${parseFloat($('boxH').value)} cm，落箱时身体已升高约 ${b.bh.r.toFixed(0)} cm（落箱时腿比起跳时${b.bh.dPost >= 0 ? '弯' : '直'} ${Math.abs(b.bh.dPost).toFixed(0)} cm）<br>起跳或落箱帧差 1 帧约 ±${Math.max(0.5, b.err).toFixed(1)} cm`
-      : `起跳帧 ${takeoffIdx} → 最高点 ${b.apex.idx} → 落箱帧 ${landingIdx}<br>` +
-        `上升时间 ${(b.tUp * 1000).toFixed(0)} ms @ ${fps()} fps · ` + (b.combined ? '取上升时间法和髋部升高法的平均<br>' : '按上升时间法 h = g·t²/2<br>') +
-        (b.subTake && b.apex.src === 'parabola' ? '起跳按脚部速度插值、最高点按抛物线顶点，精确到帧以内' : `起跳帧差 1 帧约 ±${b.err.toFixed(1)} cm`) +
-        '') +
-    (boxCm != null && !cc.frontal ? (j && j.box && j.box.onBox === false ? '<br>这一跳落回了地面（没识别到箱子）' : `<br>箱子高度约 ${boxCm.toFixed(0)} cm（估算）`) : '');
+  $('detail').innerHTML =
+    `起跳帧 ${takeoffIdx} → 最高点 → 落箱帧 ${landingIdx}<br>` +
+    `起跳到最高点 ${(b.tUp * 1000).toFixed(0)} ms @ ${fps()} fps · h = g·t²/2（${b.method === 'com' ? '按全身重心' : '按髋部'}）<br>` +
+    `起跳帧差 1 帧约 ±${b.err.toFixed(1)} cm` +
+    (b.tuck != null ? `<br>落到 ${b.boxCm} cm 的箱子上，空中收腿约 ${Math.max(0, b.tuck).toFixed(0)} cm` : '');
   renderBoxCheck(b, cc);
   return true;
 }

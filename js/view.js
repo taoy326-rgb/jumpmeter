@@ -110,17 +110,19 @@ function renderCheck(raw, cc) {
 // box mode: ascent-time method (main) vs hip rise
 function renderBoxCheck(b, cc) {
   const el = $('check');
-  if (b.method === 'boxh') {
-    const parts = [`箱高法（结果）：<b>${b.h.toFixed(1)} cm</b>（起跳到落箱 ${(b.bh.dt * 1000).toFixed(0)} ms；落箱时身体升高 ${b.bh.r.toFixed(0)} cm = 箱高 ${parseFloat($('boxH').value)} cm − 腿部姿势变化 ${b.bh.dPost.toFixed(0)} cm）`];
-    if (!b.bh.posture) parts.push('<span style="color:var(--warn)">起跳或落箱那一帧没识别到腿，按姿势不变计算</span>');
-    if (b.asc != null) parts.push(`上升时间法：${b.asc.toFixed(1)} cm（看髋部曲线的最高点，只适合侧面拍摄）`);
-    if (cc && cc.hipRise != null) parts.push(`髋部升高法：${cc.hipRise.toFixed(1)} cm（比例尺：${cc.scaleSrc}）`);
-    const ref = b.asc, diff = ref != null ? ref - b.h : null, agree = diff != null && Math.abs(diff) <= Math.max(4, 0.15 * b.h);
-    parts.push(diff == null ? '' : agree ? `<span style="color:var(--ok)">✓ 和上升时间法相差 ${Math.abs(diff).toFixed(1)} cm，结果可信。</span>`
-      : `<span style="color:var(--warn)">⚠ 上升时间法相差 ${Math.abs(diff).toFixed(1)} cm。人在空中朝镜头或远离镜头移动时（斜着、贴地拍），髋部曲线会失真，这种情况以箱高法为准。请确认箱高填对。</span>`);
-    parts.push('<span style="font-size:12px">箱高法只用起跳和落箱的时刻、箱子高度和同一帧里的腿部比例，不受拍摄角度和远近影响。</span>');
-    ccState = diff == null || agree ? { level: 'ok', text: diff == null ? '箱高法' : '双重检验一致' } : { level: 'warn', text: `上升时间法相差 ${Math.abs(diff).toFixed(0)} cm` };
-    el.innerHTML = ccWrap(diff == null ? '箱高法' : agree ? `<span style="color:var(--ok)">✓ 一致</span>` : `<span style="color:var(--warn)">以箱高法为准</span>`, parts.filter(Boolean).join('<br>'));
+  {
+    const parts = [`重心上升时间法（结果）：<b>${b.h.toFixed(1)} cm</b>（全身重心从离地到最高点 ${(b.tUp * 1000).toFixed(0)} ms，h = g·t²/2，不需要比例尺，也不受拍摄角度影响）`];
+    if (b.asc != null && b.method === 'com') parts.push(`髋部上升时间法：${b.asc.toFixed(1)} cm（空中摆臂、收腿时髋部比重心更早到顶，通常偏低）`);
+    if (cc && cc.hipRise != null) parts.push(`髋部升高法：${cc.hipRise.toFixed(1)} cm（比例尺：${cc.scaleSrc}，受透视影响）`);
+    if (b.tuck != null) {
+      const ok = b.tuck >= -10 && b.tuck <= 60;
+      parts.push(`箱高检查：箱子 ${b.boxCm} cm，重心升高 ${b.h.toFixed(0)} cm → 空中要把脚收起约 ${Math.max(0, b.tuck).toFixed(0)} cm。` +
+        (ok ? '<span style="color:var(--ok)">✓ 合理（跳箱时收腿，所以箱高不等于跳跃高度）</span>' : '<span style="color:var(--warn)">⚠ 收腿量不太合理，请逐帧核对起跳帧和帧率</span>'));
+    }
+    parts.push('<span style="font-size:12px">跳箱时落在箱子上，滞空时间被截短，所以只用上升这一半；箱子高度只用来检查，不参与计算。</span>');
+    const okT = b.tuck == null || (b.tuck >= -10 && b.tuck <= 60);
+    ccState = okT ? { level: 'ok', text: b.tuck == null ? '重心上升时间法' : '箱高检查合理' } : { level: 'warn', text: '箱高检查不合理' };
+    el.innerHTML = ccWrap(okT ? '<span style="color:var(--ok)">✓</span>' : '<span style="color:var(--warn)">⚠ 请复核</span>', parts.join('<br>'));
     return;
   }
   if (!cc || cc.reason || cc.hipRise == null) {
