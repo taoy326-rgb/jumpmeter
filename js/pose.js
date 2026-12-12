@@ -100,7 +100,7 @@ async function mp4Index(file) {
     for (let e = 0; e < nt; e++) { const c = M.getUint32(stts[1] + 16 + 8 * e), d = M.getUint32(stts[1] + 20 + 8 * e); for (let k = 0; k < c && i < n; k++, i++) { S[i].dts = t; t += d; } }
     for (const s of S) s.cts = s.dts;
     if (ctts) { const v = M.getUint8(ctts[1] + 8), nn = M.getUint32(ctts[1] + 12); i = 0;
-      for (let e = 0; e < nn; e++) { const c = M.getUint32(ctts[1] + 16 + 8 * e); const o = v ? M.getInt32(ctts[1] + 20 + 8 * e) : M.getUint32(ctts[1] + 20 + 8 * e); for (let k = 0; k < c && i < n; k++, i++) S[i].cts = S[i].dts + o; } }
+      for (let e = 0; e < nn; e++) { const c = M.getUint32(ctts[1] + 16 + 8 * e); const o = M.getInt32(ctts[1] + 20 + 8 * e); /* signed even in version 0: iPhone/DJI HEVC exports store negative offsets there; read unsigned they scrambled the frame order */ for (let k = 0; k < c && i < n; k++, i++) S[i].cts = S[i].dts + o; } }
     const key = new Set(); if (stss) { const nk = M.getUint32(stss[1] + 12); for (let k = 0; k < nk; k++) key.add(M.getUint32(stss[1] + 16 + 4 * k) - 1); }
     S.forEach((s, k) => s.key = stss ? key.has(k) : true);
     return { codec, codedWidth, codedHeight, description: desc, matrix, timescale, samples: S.filter(Boolean) };

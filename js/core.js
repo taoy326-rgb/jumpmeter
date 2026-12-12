@@ -9,7 +9,7 @@ const G = 9.80665;
 let takeoffIdx = null, landingIdx = null;
 let jumps = [], sel = -1;   // all detected / added jumps: [{takeoff, landing}], sel = index being viewed
 let series = null;        // [{idx, foot, hip, lm}] from pose analysis
-const APP_VERSION = '2026-12-12g（手机连接分步诊断）';
+const APP_VERSION = '2026-12-12h（跳箱：修正手机 HEVC 帧序）';
 console.info('[JumpMeter] version', APP_VERSION);
 let landmarker = null, landmarkerUsed = false, tsBase = 0, autoRunAfterLoad = false;   // VIDEO mode needs strictly increasing timestamps
 

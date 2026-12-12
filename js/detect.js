@@ -119,7 +119,7 @@ function detectFlight() {
   // front/rear view: moving toward/away from the camera bends the image-space parabola (perspective), so the
   // gravity-derived leg length runs high (DJI rear-view test: 1.37–1.57 m on real jumps) → wider window there
   // box mode: after landing the hips stay high (standing on the box), so a seed runs on long after the flight. Keep it
-  // only up to the first apex (the hip's first clear turn downward); the parabola is then grown from there.
+  // only up to the first apex (the hip's first clear turn downward, > 4 % of leg); the parabola is then grown from there.
   if (box) {
     const Hy = S.map(p => p.y);
     for (const sd of seeds) {
@@ -127,7 +127,7 @@ function detectFlight() {
       for (let k = sd[0]; k <= sd[1] && S[k].idx - S[sd[0]].idx <= 1.0 * F; k++) {
         if (Hy[k] == null) continue;
         if (Hy[k] < best) { best = Hy[k]; bk = k; }
-        else if (Hy[k] > best + 0.1 * leg) break;
+        else if (Hy[k] > best + 0.04 * leg) break;     // 0.1 missed jump box/2.mov: the hips only sink ~9 % of leg on landing
       }
       sd[1] = Math.max(Math.min(sd[1], sd[0] + 2), Math.min(sd[1], bk + 1));
     }
