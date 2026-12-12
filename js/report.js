@@ -42,9 +42,10 @@ function analyseJump(j, i) {
     detection: j.method === 'parabola' ? 'auto (hip parabola)' : (j.auto ? 'auto' : 'manual / foot threshold'),
     edited_by_user: !!(j.auto && (j.auto.takeoff !== j.takeoff || j.auto.landing !== j.landing)),
     methods_cm: box ? {
+      box_height_timing: bc && bc.bh ? r1(bc.bh.h) : null,
       ascent_time: bc ? r1(bc.asc) : null,
       hip_rise: ok ? r1(cc.hipRise) : null,
-      result_rule: bc ? (bc.combined ? 'mean of ascent_time and hip_rise (they agree)' : 'ascent_time only') : null,
+      result_rule: bc ? { boxh: 'box height + take-off→box-contact time (camera-angle independent)', mean: 'mean of ascent_time and hip_rise (they agree)', ascent: 'ascent_time only' }[bc.method] : null,
     } : {
       flight_time_raw: r1(rawCm),
       landing_posture_corrected: ok ? r1(cc.corrected) : null,
@@ -54,12 +55,13 @@ function analyseJump(j, i) {
     scale_source: ok ? cc.scaleSrc : null,
     one_frame_uncertainty_cm: box ? (bc ? r1(bc.err) : null) : r1((G * ft.t / 4) * (1 / F) * 100),
   };
-  if (box) out.box_jump = { ascent_time_ms: bc ? r1(bc.tUp * 1000, 0) : null, landed_on_box: j.box ? j.box.onBox : null,
+  if (box) out.box_jump = { box_height_cm_entered: parseFloat($('boxH').value) || null, takeoff_to_box_ms: bc && bc.bh ? r1(bc.bh.dt * 1000, 0) : null,
+                            rise_at_box_contact_cm: bc && bc.bh ? r1(bc.bh.r) : null, ascent_time_ms: bc && bc.tUp ? r1(bc.tUp * 1000, 0) : null, landed_on_box: j.box ? j.box.onBox : null,
                             box_height_cm_est: ok && cc.boxCm != null && !cc.frontal ? r1(cc.boxCm, 0) : null,
                             note: 'landing is on the box, so flight_time_ms is time to box contact and is not used for the height' };
   if (ok) {
     // hip rise tracks the centre of mass; toe height is inflated whenever the legs tuck in the air → second choice
-    const ref = box ? (bc ? bc.asc : null) : cc.corrected ?? rawCm, other = cc.hipRise ?? cc.toeCm, diff = other - ref;
+    const ref = box ? (bc ? (bc.method === 'boxh' ? bc.h : bc.asc) : null) : cc.corrected ?? rawCm, other = cc.hipRise ?? cc.toeCm, diff = other - ref;
     if (ref != null && other != null) out.cross_check = { difference_cm: r1(diff), agrees: Math.abs(diff) <= Math.max(3, 0.15 * ref), reference_only: !!cc.frontal };
     out.landing_hip_lower_than_takeoff_cm = cc.dCm != null ? r1(cc.dCm) : null;
   }
@@ -91,17 +93,19 @@ function analyseJump(j, i) {
   if (out.cross_check && !out.cross_check.agrees && Math.abs(out.cross_check.difference_cm) > Math.max(10, 0.3 * (out.jump_height_cm || 0))) {
     // the check methods are much weaker than flight timing (perspective, tucked legs, run-up jumps), so a
     // disagreement lowers confidence and warns, but doesn't throw the jump out
-    if (out.cross_check.reference_only) warnings.push('正面/背面拍摄时透视会让髋部升高法和脚尖法失真，它们和滞空法不一致只作参考');
+    if (box) { if (bc && bc.method === 'boxh') warnings.push('上升时间法和箱高法相差较大：人在空中朝镜头或远离镜头移动时髋部曲线会失真，以箱高法为准；请确认箱子高度填对'); }
+    else if (out.cross_check.reference_only) warnings.push('正面/背面拍摄时透视会让髋部升高法和脚尖法失真，它们和滞空法不一致只作参考');
     else warnings.push('其他测量方法和滞空时间法相差较大，结果仅供参考，建议逐帧核对起跳和落地帧');
   }
   if (viewInfo && viewInfo.signal === 'foot') warnings.push('画面里髋部不完整，只能用脚部轨迹计算，动作分析和部分校验不可用');
-  if (viewInfo && viewInfo.frontal) warnings.push('看起来是正面或背面拍摄：人前后移动会影响高度，侧面拍摄最准');
+  const angleFree = box && bc && bc.method === 'boxh';     // box height + timing doesn't depend on the camera angle
+  if (viewInfo && viewInfo.frontal && !angleFree) warnings.push('看起来是正面或背面拍摄：人前后移动会影响高度，侧面拍摄最准');
   if (!box && ok && !cc.frontal && cc.dCm != null && Math.abs(cc.dCm) > 25) problems.push('落地时髋部比起跳时低太多，可能不是一次完整的起跳和落地');
   const lh = out.posture?.landing_contact?.hip_angle_deg;
   if (!box && lh && Math.min(lh.left, lh.right) < 60) problems.push('落地瞬间身体严重前屈（髋角过小）');
   if (!(viewInfo && viewInfo.frontal) && out.phases?.landing_absorption_depth_cm != null && out.phases.landing_absorption_depth_cm < -2) problems.push('落地后髋部反而高于站立高度');
   const ptk = out.phases?.lowest_point_to_takeoff_s;
-  if (box && bc && F < 50) warnings.push(`帧率只有 ${F} fps：跳箱模式下起跳差 1 帧，高度大约差 ${bc.err.toFixed(0)} cm。请用 60 fps 以上拍（最好 120 / 240 fps 慢动作）`);
+  if (box && bc && F < 50 && bc.err >= 2) warnings.push(`帧率只有 ${F} fps：跳箱模式下起跳差 1 帧，高度大约差 ${bc.err.toFixed(0)} cm。请用 60 fps 以上拍（最好 120 / 240 fps 慢动作）`);
   if (ptk != null && ptk < 0.15) warnings.push('从下蹲最低点到起跳不到 0.15 秒，快得不正常，可能帧率不对或起跳帧有误');
   if ((out.jump_height_cm || 0) > 120) problems.push('跳跃高度超过 120 cm，超出人类纪录水平，起跳/落地帧或帧率一定有误');
   else if ((out.jump_height_cm || 0) > 80) warnings.push('跳跃高度超过 80 cm，远超常人水平，请核对帧率和起跳/落地帧');
@@ -110,11 +114,11 @@ function analyseJump(j, i) {
     warnings.push('下蹲时髋部降了很多但膝盖几乎没弯，可能是正面拍摄或帧率不对');
   out.suspect = problems.length > 0;
   out.problems = problems; out.warnings = warnings;
-  out.confidence = jumpConfidence(j, out);
+  out.confidence = jumpConfidence(j, out, angleFree ? bc : null);
   return out;
 }
 // how much to trust one jump: 高 / 中 / 低, with the reasons that lowered it
-function jumpConfidence(j, out) {
+function jumpConfidence(j, out, boxh = null) {
   let score = 3; const why = [];
   const down = (n, r) => { score -= n; why.push(r); };
   const fit = j.fit, F = fps();
@@ -125,14 +129,15 @@ function jumpConfidence(j, out) {
     else if (fit.resid_rel > 0.02) down(1, '轨迹有抖动');
     const fr = viewInfo && viewInfo.frontal;
     const lr = j.signal === 'foot' ? [0.55, fr ? 1.8 : 1.35] : [0.65, fr ? 1.65 : 1.2];
-    if (fit.leg_m < lr[0] || fit.leg_m > lr[1]) down(1, '按重力换算出的腿长不太合理（帧率或视角可能有问题）');
+    if (!boxh && (fit.leg_m < lr[0] || fit.leg_m > lr[1])) down(1, '按重力换算出的腿长不太合理（帧率或视角可能有问题）');
     if (fit.loose_foot) down(1, '起跳或落地瞬间脚部识别不清（太靠近画面边缘）');
     if (!fit.sub_frame) down(1, '起跳/落地只能精确到整帧');
   } else if (!j.auto) down(1, '手动标记，没有轨迹拟合可参考');
   if (j.signal === 'foot' || (viewInfo && viewInfo.signal === 'foot')) down(1, '只看到脚部');
-  if (viewInfo && viewInfo.frontal) down(1, '非侧面拍摄');
-  if (out.cross_check && !out.cross_check.agrees && !out.cross_check.reference_only) down(1, '两种方法结果不一致');
-  if (F < 50) down(1, `帧率只有 ${F} fps，单帧误差较大`);
+  if (viewInfo && viewInfo.frontal && !boxh) down(1, '非侧面拍摄');
+  if (out.cross_check && !out.cross_check.agrees && !out.cross_check.reference_only && !boxh) down(1, '两种方法结果不一致');
+  if (boxh && !boxh.bh.posture) down(1, '起跳或落箱那一帧没识别到腿部姿势');
+  if (F < 50 && !(boxh && boxh.err < 2)) down(1, `帧率只有 ${F} fps，单帧误差较大`);
   const level = score >= 3 ? '高' : score >= 2 ? '中' : '低';
   return { level, score: Math.max(0, score), reasons: why, fit: fit || null };
 }

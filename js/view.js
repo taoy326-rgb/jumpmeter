@@ -110,6 +110,19 @@ function renderCheck(raw, cc) {
 // box mode: ascent-time method (main) vs hip rise
 function renderBoxCheck(b, cc) {
   const el = $('check');
+  if (b.method === 'boxh') {
+    const parts = [`箱高法（结果）：<b>${b.h.toFixed(1)} cm</b>（起跳到落箱 ${(b.bh.dt * 1000).toFixed(0)} ms；落箱时身体升高 ${b.bh.r.toFixed(0)} cm = 箱高 ${parseFloat($('boxH').value)} cm − 腿部姿势变化 ${b.bh.dPost.toFixed(0)} cm）`];
+    if (!b.bh.posture) parts.push('<span style="color:var(--warn)">起跳或落箱那一帧没识别到腿，按姿势不变计算</span>');
+    if (b.asc != null) parts.push(`上升时间法：${b.asc.toFixed(1)} cm（看髋部曲线的最高点，只适合侧面拍摄）`);
+    if (cc && cc.hipRise != null) parts.push(`髋部升高法：${cc.hipRise.toFixed(1)} cm（比例尺：${cc.scaleSrc}）`);
+    const ref = b.asc, diff = ref != null ? ref - b.h : null, agree = diff != null && Math.abs(diff) <= Math.max(4, 0.15 * b.h);
+    parts.push(diff == null ? '' : agree ? `<span style="color:var(--ok)">✓ 和上升时间法相差 ${Math.abs(diff).toFixed(1)} cm，结果可信。</span>`
+      : `<span style="color:var(--warn)">⚠ 上升时间法相差 ${Math.abs(diff).toFixed(1)} cm。人在空中朝镜头或远离镜头移动时（斜着、贴地拍），髋部曲线会失真，这种情况以箱高法为准。请确认箱高填对。</span>`);
+    parts.push('<span style="font-size:12px">箱高法只用起跳和落箱的时刻、箱子高度和同一帧里的腿部比例，不受拍摄角度和远近影响。</span>');
+    ccState = diff == null || agree ? { level: 'ok', text: diff == null ? '箱高法' : '双重检验一致' } : { level: 'warn', text: `上升时间法相差 ${Math.abs(diff).toFixed(0)} cm` };
+    el.innerHTML = ccWrap(diff == null ? '箱高法' : agree ? `<span style="color:var(--ok)">✓ 一致</span>` : `<span style="color:var(--warn)">以箱高法为准</span>`, parts.filter(Boolean).join('<br>'));
+    return;
+  }
   if (!cc || cc.reason || cc.hipRise == null) {
     const why = !cc || cc.reason === 'pose' ? '先运行"自动识别"后，' : cc.reason === 'stature' ? '填写身高或运行自动识别后，' : cc.footOnly ? '画面里髋部不完整，' : '起跳前和腾空阶段需要识别到人体，';
     ccState = { level: 'none', text: '双重检验未完成' };

@@ -440,3 +440,10 @@
   .qr-zoom-x { position:absolute; top:10px; right:10px; width:32px; height:32px; padding:0; border-radius:50%; font-size:20px; line-height:30px; color:var(--ink); background:rgba(255,255,255,.08); border:1px solid var(--line); cursor:pointer; }
   .qr-zoom-x:hover { background:rgba(255,255,255,.16); }
   .up-save { color:var(--accent); text-decoration:underline; text-underline-offset:3px; }
+
+.box-only { display:none; }
+body.box-mode .box-only { display:flex; }
+.boxh-row { align-items:center; gap:10px; margin:10px 0 0; }
+.boxh-row label { font-size:12px; color:var(--dim); }
+.boxh-row .in { max-width:140px; }
+.boxh-row input { font-size:20px; }
