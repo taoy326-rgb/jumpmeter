@@ -279,8 +279,22 @@ function boxCalc(j, tk = j && j.takeoff, ld = j && j.landing) {
   // must have tucked by about (box − h) — a box jump onto 75 cm doesn't need a 75 cm jump.
   const Bcm = parseFloat($('boxH') && $('boxH').value);
   const tuck = Bcm > 0 ? Bcm - main : null;
+  // camera distance change during the jump: leg length in pixels at take-off vs standing on the box afterwards. When the
+  // jumper moves toward / away from the camera the image is distorted by perspective and the top of the jump seems to
+  // come early (jump box/1.mov: legs 1917 → 1049 px, ×1.8, reads ~38 cm while landing straight-legged on 75 cm; jump
+  // box/2.mov ×1.5). Side-on filming keeps this near 1.
+  let depth = null;
+  const lt = legPx(tk), after = series ? series.filter(p => p.idx >= ld + 0.2 * F && p.idx <= ld + 1.0 * F && p.lm).map(p => legPx(p.idx)).filter(v => v > 0) : [];
+  if (lt > 0 && after.length >= 3) depth = Math.max(lt / median(after), median(after) / lt);
   return { h: main, method: comAsc != null ? 'com' : 'ascent', asc, comAsc, hip, cc, tUp: tMain, tUpHip: tUp, subTake: subT, apex: ap,
-           tuck, boxCm: Bcm > 0 ? Bcm : null, err: G * tMain / F * 100 };
+           tuck, boxCm: Bcm > 0 ? Bcm : null, err: G * tMain / F * 100, depth, badAngle: depth != null && depth > 1.25 };
+}
+// leg length (hip→knee→ankle, both legs averaged) in pixels on one frame
+function legPx(idx) {
+  const p = lmAt(idx); if (!p) return null;
+  const W = video.videoWidth || 1, H = video.videoHeight || 1, L = p.lm;
+  const d = (a, b) => Math.hypot((L[a].x - L[b].x) * W, (L[a].y - L[b].y) * H);
+  return (d(23, 25) + d(25, 27) + d(24, 26) + d(26, 28)) / 2;
 }
 // whole-body centre of mass, image y in normalized units (de Leva 1996 segment masses / CoM positions)
 const COM_SEG = [[0.0694, [7, 8], [7, 8], 0], [0.4346, [11, 12], [23, 24], 0.4486], [0.0271, [11], [13], 0.5772], [0.0271, [12], [14], 0.5772],
@@ -306,7 +320,8 @@ function computeBox() {
     `起跳帧 ${takeoffIdx} → 最高点 → 落箱帧 ${landingIdx}<br>` +
     `起跳到最高点 ${(b.tUp * 1000).toFixed(0)} ms @ ${fps()} fps · h = g·t²/2（${b.method === 'com' ? '按全身重心' : '按髋部'}）<br>` +
     `起跳帧差 1 帧约 ±${b.err.toFixed(1)} cm` +
-    (b.tuck != null ? `<br>落到 ${b.boxCm} cm 的箱子上，空中收腿约 ${Math.max(0, b.tuck).toFixed(0)} cm` : '');
+    (b.tuck != null ? `<br>落到 ${b.boxCm} cm 的箱子上，空中收腿约 ${Math.max(0, b.tuck).toFixed(0)} cm` : '') +
+    (b.badAngle ? `<br><span style="color:var(--warn)"><b>拍摄角度不合适，这个结果会明显偏低</b>：起跳到落箱，你离镜头的距离变了约 ${((b.depth - 1) * 100).toFixed(0)}%（画面里腿的长度从起跳到站上箱子变化了这么多）。透视会让最高点看起来提前出现。请把手机放在跳跃方向的<b>侧面</b>、大约髋部高度、离 2–3 米拍。</span>` : '');
   renderBoxCheck(b, cc);
   return true;
 }

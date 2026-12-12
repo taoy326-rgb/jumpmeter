@@ -55,7 +55,7 @@ function analyseJump(j, i) {
     scale_source: ok ? cc.scaleSrc : null,
     one_frame_uncertainty_cm: box ? (bc ? r1(bc.err) : null) : r1((G * ft.t / 4) * (1 / F) * 100),
   };
-  if (box) out.box_jump = { box_height_cm_entered: parseFloat($('boxH').value) || null, implied_leg_tuck_cm: bc && bc.tuck != null ? r1(bc.tuck) : null,
+  if (box) out.box_jump = { box_height_cm_entered: parseFloat($('boxH').value) || null, implied_leg_tuck_cm: bc && bc.tuck != null ? r1(bc.tuck) : null, camera_distance_change: bc && bc.depth != null ? r1(bc.depth, 2) : null,
                             ascent_time_ms: bc && bc.tUp ? r1(bc.tUp * 1000, 0) : null, landed_on_box: j.box ? j.box.onBox : null,
                             box_height_cm_est: ok && cc.boxCm != null && !cc.frontal ? r1(cc.boxCm, 0) : null,
                             note: 'landing is on the box, so flight_time_ms is time to box contact and is not used for the height' };
@@ -98,7 +98,8 @@ function analyseJump(j, i) {
     else warnings.push('其他测量方法和滞空时间法相差较大，结果仅供参考，建议逐帧核对起跳和落地帧');
   }
   if (viewInfo && viewInfo.signal === 'foot') warnings.push('画面里髋部不完整，只能用脚部轨迹计算，动作分析和部分校验不可用');
-  const angleFree = !!(box && bc);     // box mode result is timing only (toe-off → apex), not image distances
+  const angleFree = !!(box && bc && !bc.badAngle);   // timing only; fine unless the jumper moves toward / away from the camera
+  if (box && bc && bc.badAngle) warnings.push(`拍摄角度不合适：跳的过程中离镜头的距离变了约 ${((bc.depth - 1) * 100).toFixed(0)}%，透视会让结果明显偏低。请从侧面、髋部高度、离 2–3 米拍`);
   if (box && bc && bc.tuck != null && (bc.tuck < -10 || bc.tuck > 60)) warnings.push(`按这个结果，落到 ${bc.boxCm} cm 的箱子上需要收腿 ${bc.tuck.toFixed(0)} cm，不太合理：请逐帧核对起跳帧、帧率和箱子高度`);
   if (viewInfo && viewInfo.frontal && !angleFree) warnings.push('看起来是正面或背面拍摄：人前后移动会影响高度，侧面拍摄最准');
   if (!box && ok && !cc.frontal && cc.dCm != null && Math.abs(cc.dCm) > 25) problems.push('落地时髋部比起跳时低太多，可能不是一次完整的起跳和落地');
@@ -138,6 +139,7 @@ function jumpConfidence(j, out, boxh = null) {
   if (viewInfo && viewInfo.frontal && !boxh) down(1, '非侧面拍摄');
   if (out.cross_check && !out.cross_check.agrees && !out.cross_check.reference_only && !boxh) down(1, '两种方法结果不一致');
   if (F < 50 && !(boxh && boxh.err < 2)) down(1, `帧率只有 ${F} fps，单帧误差较大`);
+  if (out.box_jump && out.box_jump.camera_distance_change != null && out.box_jump.camera_distance_change > 1.25) { score = Math.min(score, 1); why.push('拍摄时离镜头远近变化大，透视误差大'); }
   const level = score >= 3 ? '高' : score >= 2 ? '中' : '低';
   return { level, score: Math.max(0, score), reasons: why, fit: fit || null };
 }

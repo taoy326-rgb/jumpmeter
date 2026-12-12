@@ -111,7 +111,7 @@ function renderCheck(raw, cc) {
 function renderBoxCheck(b, cc) {
   const el = $('check');
   {
-    const parts = [`重心上升时间法（结果）：<b>${b.h.toFixed(1)} cm</b>（全身重心从离地到最高点 ${(b.tUp * 1000).toFixed(0)} ms，h = g·t²/2，不需要比例尺，也不受拍摄角度影响）`];
+    const parts = [`重心上升时间法（结果）：<b>${b.h.toFixed(1)} cm</b>（全身重心从离地到最高点 ${(b.tUp * 1000).toFixed(0)} ms，h = g·t²/2，不需要比例尺；要求侧面拍摄，人在空中离镜头远近基本不变）`];
     if (b.asc != null && b.method === 'com') parts.push(`髋部上升时间法：${b.asc.toFixed(1)} cm（空中摆臂、收腿时髋部比重心更早到顶，通常偏低）`);
     if (cc && cc.hipRise != null) parts.push(`髋部升高法：${cc.hipRise.toFixed(1)} cm（比例尺：${cc.scaleSrc}，受透视影响）`);
     if (b.tuck != null) {
@@ -119,9 +119,10 @@ function renderBoxCheck(b, cc) {
       parts.push(`箱高检查：箱子 ${b.boxCm} cm，重心升高 ${b.h.toFixed(0)} cm → 空中要把脚收起约 ${Math.max(0, b.tuck).toFixed(0)} cm。` +
         (ok ? '<span style="color:var(--ok)">✓ 合理（跳箱时收腿，所以箱高不等于跳跃高度）</span>' : '<span style="color:var(--warn)">⚠ 收腿量不太合理，请逐帧核对起跳帧和帧率</span>'));
     }
+    if (b.badAngle) parts.push(`<span style="color:var(--warn)">⚠ 起跳到落箱，离镜头的距离变了约 ${((b.depth - 1) * 100).toFixed(0)}%。画面会被透视拉偏，最高点看起来提前，结果明显偏低，只能作参考。侧面拍摄（手机和跳跃方向垂直）时这个变化接近 0，结果才准。</span>`);
     parts.push('<span style="font-size:12px">跳箱时落在箱子上，滞空时间被截短，所以只用上升这一半；箱子高度只用来检查，不参与计算。</span>');
-    const okT = b.tuck == null || (b.tuck >= -10 && b.tuck <= 60);
-    ccState = okT ? { level: 'ok', text: b.tuck == null ? '重心上升时间法' : '箱高检查合理' } : { level: 'warn', text: '箱高检查不合理' };
+    const okT = !b.badAngle && (b.tuck == null || (b.tuck >= -10 && b.tuck <= 60));
+    ccState = okT ? { level: 'ok', text: b.tuck == null ? '重心上升时间法' : '箱高检查合理' } : { level: 'warn', text: b.badAngle ? '拍摄角度导致偏低' : '箱高检查不合理' };
     el.innerHTML = ccWrap(okT ? '<span style="color:var(--ok)">✓</span>' : '<span style="color:var(--warn)">⚠ 请复核</span>', parts.join('<br>'));
     return;
   }
