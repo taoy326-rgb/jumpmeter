@@ -439,3 +439,4 @@
   .qr-zoom-sub { margin-top:14px; font-size:12.5px; line-height:1.7; color:var(--muted); }
   .qr-zoom-x { position:absolute; top:10px; right:10px; width:32px; height:32px; padding:0; border-radius:50%; font-size:20px; line-height:30px; color:var(--ink); background:rgba(255,255,255,.08); border:1px solid var(--line); cursor:pointer; }
   .qr-zoom-x:hover { background:rgba(255,255,255,.16); }
+  .up-save { color:var(--accent); text-decoration:underline; text-underline-offset:3px; }

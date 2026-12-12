@@ -124,6 +124,10 @@ async function phoneLoad(f) {
   qrZoomClose();
   loadFile(f);
   phoneStatus(`已载入手机视频「${f.name}」 · 可以继续扫码传下一段`, true);
+  // Phone videos only live in this page's memory: offer to keep a copy on the computer (byte-identical original).
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(f); a.download = f.name; a.className = 'up-save'; a.textContent = '保存这段视频到电脑';
+  $('phoneStatus').append(' · ', a);
   $('phoneNote').hidden = true;
   // Frame-rate sanity check: a converted copy from the phone usually has ≤30 fps.
   let r = null; try { r = await mp4FrameRate(f); } catch {}
