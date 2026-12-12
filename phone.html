@@ -1,0 +1,235 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#111111">
+<title>JumpMeter · 手机上传视频</title>
+<!-- Hosted online (see PHONE_PAGE in js/phone.js). Opened from the QR code as phone.html#<connection id>; sends the original file to the PC page over WebRTC (PeerJS). -->
+<style>
+  :root { --bg:#0d0d0d; --card:rgba(255,255,255,.06); --line:rgba(255,255,255,.12); --ink:#f5f5f5; --muted:rgba(245,245,245,.6);
+          --accent:#d4f564; --warn:#ffb547; --bad:#ff6b6b; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:15px/1.55 -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", "Microsoft YaHei", sans-serif;
+         padding:calc(16px + env(safe-area-inset-top)) 16px calc(28px + env(safe-area-inset-bottom)); }
+  h1 { font-size:22px; margin:0 0 2px; font-weight:600; letter-spacing:.2px; }
+  .sub { color:var(--muted); font-size:13px; margin:0 0 16px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:18px; padding:16px; margin-bottom:14px; }
+  .card h2 { font-size:15px; margin:0 0 8px; font-weight:600; }
+  ol { margin:0; padding-left:20px; } li { margin:4px 0; }
+  b.k { color:var(--accent); font-weight:600; }
+  .warnbox { border-color:rgba(255,181,71,.45); background:rgba(255,181,71,.08); }
+  .warnbox h2 { color:var(--warn); }
+  .pick { position:relative; display:block; text-align:center; padding:22px 12px; border:1.5px dashed var(--accent); border-radius:16px; color:var(--ink); }
+  .pick input { position:absolute; inset:0; width:100%; height:100%; opacity:0; }
+  .pick .big { font-size:17px; font-weight:600; display:block; }
+  .pick small { color:var(--muted); }
+  button.go { width:100%; padding:16px; margin-top:12px; border:0; border-radius:14px; background:var(--accent); color:#111; font-size:17px; font-weight:600; }
+  button.go:disabled { opacity:.35; }
+  .meta { display:grid; grid-template-columns:auto 1fr; gap:4px 12px; font-size:14px; margin-top:12px; }
+  .meta span:nth-child(odd) { color:var(--muted); }
+  .verdict { margin-top:12px; padding:10px 12px; border-radius:12px; font-size:14px; }
+  .verdict.ok { background:rgba(212,245,100,.1); color:var(--accent); }
+  .verdict.warn { background:rgba(255,181,71,.12); color:var(--warn); }
+  .verdict.bad { background:rgba(255,107,107,.12); color:var(--bad); }
+  .bar { height:8px; border-radius:8px; background:rgba(255,255,255,.12); overflow:hidden; margin-top:14px; }
+  .bar i { display:block; height:100%; width:0; background:var(--accent); transition:width .2s; }
+  #status { margin-top:8px; font-size:14px; color:var(--muted); min-height:1.5em; }
+  #status.ok { color:var(--accent); } #status.bad { color:var(--bad); }
+  .hidden { display:none !important; }
+  .foot { color:var(--muted); font-size:12px; text-align:center; margin-top:18px; }
+</style>
+</head>
+<body>
+<h1>JumpMeter 手机上传</h1>
+<p class="sub">选好视频后原样发到电脑上分析，不压缩、不转码。上传时请保持本页在前台，不要锁屏。</p>
+
+<div class="card warnbox hidden" id="iosTip">
+  <h2>iPhone 请先看这里（否则会丢帧）</h2>
+  <p style="margin:0 0 6px">直接从「照片图库」里选，iPhone 会先把视频<b>压缩转码</b>，60 / 120 / 240 fps 可能变成 30 fps 甚至更低，测出的高度就不准了。请这样传原文件：</p>
+  <ol>
+    <li>打开「照片」里的这段视频 → 左下角<b class="k">分享</b> → <b class="k">存储到文件</b>（存到「我的 iPhone」任意文件夹）。</li>
+    <li>回到本页，点下面的「选择视频」→ 选 <b class="k">选取文件</b>（不要选「照片图库」），在「文件」里找到刚存的视频。</li>
+  </ol>
+  <p style="margin:6px 0 0;font-size:13px;color:var(--muted)">选好后本页会显示视频的帧率，帧率和你拍摄时一样就说明是原文件。</p>
+</div>
+<div class="card hidden" id="andTip">
+  <h2>安卓手机</h2>
+  <p style="margin:0">点「选择视频」后，优先选<b class="k">文件 / 文件管理</b>里的原视频（一般在 DCIM/Camera 文件夹）。不要用微信、QQ 等聊天软件转存过的视频，它们会压缩并降低帧率。</p>
+</div>
+
+<div class="card">
+  <label class="pick">
+    <input type="file" id="file" accept="video/*,.mov,.mp4,.m4v">
+    <span class="big" id="pickTitle">选择视频</span>
+    <small id="pickSub">iPhone 请选「选取文件」</small>
+  </label>
+  <div class="meta hidden" id="meta"></div>
+  <div class="verdict hidden" id="verdict"></div>
+  <button class="go" id="send" disabled>上传到电脑</button>
+  <div class="bar hidden" id="bar"><i id="barFill"></i></div>
+  <div id="status"></div>
+</div>
+
+<p class="foot">视频从手机直接点对点传到电脑上的 JumpMeter 网页（加密），不经过云端、不压缩。手机和电脑连同一个 Wi-Fi 时最快。</p>
+
+<script src="js/peerjs.min.js"></script>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const PC_ID = decodeURIComponent(location.hash.slice(1));
+const PEER_OPTS = window.JM_PEER_OPTS || {};   // must match the PC page (js/phone.js)
+const ua = navigator.userAgent;
+const isIOS = /iPhone|iPad|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const isAndroid = /Android/i.test(ua);
+if (isIOS) $('iosTip').classList.remove('hidden');
+else if (isAndroid) { $('andTip').classList.remove('hidden'); $('pickSub').textContent = '优先从「文件」里选原视频'; }
+else $('pickSub').textContent = '';
+
+let file = null, busy = false;
+const setStatus = (t, cls = '') => { $('status').textContent = t; $('status').className = cls; };
+const mb = b => (b / 1048576).toFixed(b < 10485760 ? 1 : 0) + ' MB';
+
+// ---- connect to the PC page (WebRTC data channel via PeerJS) ----
+let conn = null, connReady = false, onMsg = null;
+function connectPC() {
+  if (!PC_ID) { setStatus('二维码不完整：请在电脑上打开 JumpMeter，用手机重新扫「手机扫码上传」的二维码。', 'bad'); return; }
+  if (typeof Peer === 'undefined') { setStatus('上传组件没加载成功，请刷新本页。', 'bad'); return; }
+  setStatus('正在连接电脑…');
+  const peer = new Peer(Object.assign({ debug: 1 }, PEER_OPTS));
+  const slow = setTimeout(() => { if (!connReady) setStatus('连接电脑比较慢…请确认电脑上的 JumpMeter 页面还开着；手机和电脑连同一个 Wi-Fi 会更快更稳。'); }, 12000);
+  peer.on('open', () => {
+    conn = peer.connect(PC_ID, { serialization: 'raw', reliable: true });
+    conn.on('open', () => { connReady = true; clearTimeout(slow); conn.send(JSON.stringify({ t: 'hello' })); });
+    conn.on('data', d => { let m; try { m = JSON.parse(d); } catch { return; }
+      if (m.t === 'ready') setStatus('✓ 已连接电脑，选择视频后点上传。', 'ok');
+      else if (m.t === 'busy') setStatus('电脑正在接收另一段视频，请稍后再传。', 'bad');
+      if (onMsg) onMsg(m); });
+    conn.on('close', () => { connReady = false; if (!busy) setStatus('和电脑的连接断开了：电脑上的页面关掉或刷新后，需要重新扫码。', 'bad'); else if (onMsg) onMsg({ t: 'closed' }); });
+  });
+  peer.on('error', err => {
+    clearTimeout(slow);
+    if (err.type === 'peer-unavailable') setStatus('二维码已失效（电脑上的页面关掉或刷新过）。请在电脑上重新扫码。', 'bad');
+    else if (err.type === 'browser-incompatible') setStatus('这个浏览器不支持，请用 Safari 或 Chrome 打开。微信里打不开的话，点右上角「…」→ 在浏览器打开。', 'bad');
+    else if (!connReady) setStatus('连不上电脑（' + err.type + '），请刷新本页重试。', 'bad');
+  });
+}
+connectPC();
+
+// ---- read frame rate / size / codec from the MP4 / MOV container (no decoding, works on any phone) ----
+async function videoInfo(f) {
+  const read = async (o, n) => new DataView(await f.slice(o, Math.min(f.size, o + n)).arrayBuffer());
+  const typeAt = (dv, o) => String.fromCharCode(dv.getUint8(o), dv.getUint8(o + 1), dv.getUint8(o + 2), dv.getUint8(o + 3));
+  let off = 0, moov = null;
+  for (let g = 0; off + 8 <= f.size && g < 10000; g++) {
+    const h = await read(off, 16);
+    let size = h.getUint32(0); const type = typeAt(h, 4);
+    if (size === 1) size = Number(h.getBigUint64(8)); else if (size === 0) size = f.size - off;
+    if (size < 8) return null;
+    if (type === 'moov') { moov = { off, size }; break; }
+    off += size;
+  }
+  if (!moov || moov.size > 80e6) return null;
+  const dv = await read(moov.off, moov.size);
+  const boxes = (s, e) => { const out = []; for (let o = s; o + 8 <= e;) { let size = dv.getUint32(o), hl = 8;
+    if (size === 1) { size = Number(dv.getBigUint64(o + 8)); hl = 16; } else if (size === 0) size = e - o;
+    if (size < 8) break; out.push({ type: typeAt(dv, o + 4), start: o + hl, end: Math.min(e, o + size) }); o += size; } return out; };
+  const find = (l, t) => l.find(b => b.type === t);
+  for (const trak of boxes(8, dv.byteLength).filter(b => b.type === 'trak')) {
+    const tk = boxes(trak.start, trak.end);
+    const mdia = find(tk, 'mdia'); if (!mdia) continue;
+    const mk = boxes(mdia.start, mdia.end);
+    const hdlr = find(mk, 'hdlr'); if (!hdlr || typeAt(dv, hdlr.start + 8) !== 'vide') continue;
+    const mdhd = find(mk, 'mdhd'); if (!mdhd) continue;
+    const v1 = dv.getUint8(mdhd.start) === 1;
+    const ts = v1 ? dv.getUint32(mdhd.start + 20) : dv.getUint32(mdhd.start + 12);
+    const minf = find(mk, 'minf'); const stbl = minf && find(boxes(minf.start, minf.end), 'stbl');
+    const stts = stbl && find(boxes(stbl.start, stbl.end), 'stts');
+    const stsd = stbl && find(boxes(stbl.start, stbl.end), 'stsd');
+    if (!stts || !ts) continue;
+    const n = dv.getUint32(stts.start + 4);
+    let frames = 0, ticks = 0, md = 0, mc = 0;
+    for (let i = 0; i < n && stts.start + 16 + i * 8 <= stts.end; i++) {
+      const c = dv.getUint32(stts.start + 8 + i * 8), d = dv.getUint32(stts.start + 12 + i * 8);
+      frames += c; ticks += c * d; if (c > mc && d > 0) { mc = c; md = d; }
+    }
+    if (!frames || !ticks) continue;
+    const avg = frames * ts / ticks, mode = md ? ts / md : avg;
+    const fps = Math.abs(mode - avg) / avg < 0.03 ? mode : avg;
+    let w = 0, h = 0;
+    const tkhd = find(tk, 'tkhd');
+    if (tkhd) { const e = tkhd.end; w = dv.getUint32(e - 8) >>> 16; h = dv.getUint32(e - 4) >>> 16; }
+    const codec = stsd && stsd.start + 16 <= stsd.end ? typeAt(dv, stsd.start + 12) : '';
+    return { fps, frames, seconds: ticks / ts, w, h, codec };
+  }
+  return null;
+}
+const codecName = c => ({ hvc1: 'HEVC (H.265)', hev1: 'HEVC (H.265)', avc1: 'H.264', avc3: 'H.264', av01: 'AV1', vp09: 'VP9' }[c] || c || '未知');
+
+$('file').addEventListener('change', async e => {
+  const f = e.target.files && e.target.files[0];
+  e.target.value = '';                       // so picking the same file again still fires change
+  if (!f || busy) return;
+  file = f;
+  $('pickTitle').textContent = f.name || '已选择视频';
+  $('pickSub').textContent = mb(f.size) + ' · 点这里可以重新选择';
+  $('bar').classList.add('hidden'); setStatus('');
+  let info = null;
+  try { info = await videoInfo(f); } catch {}
+  const meta = $('meta'), v = $('verdict');
+  meta.classList.remove('hidden'); v.classList.remove('hidden');
+  if (info) {
+    const r = Math.round(info.fps * 100) / 100;
+    meta.innerHTML = `<span>帧率</span><b>${r} fps</b><span>帧数</span><span>${info.frames} 帧 · ${info.seconds.toFixed(1)} 秒</span>` +
+                     `<span>分辨率</span><span>${info.w}×${info.h}</span><span>编码</span><span>${codecName(info.codec)}</span><span>大小</span><span>${mb(f.size)}</span>`;
+    if (info.fps >= 50) { v.className = 'verdict ok'; v.textContent = `✓ ${Math.round(info.fps)} fps，可以上传。`; }
+    else {
+      v.className = 'verdict warn';
+      v.textContent = `只有 ${Math.round(info.fps)} fps。如果你拍的是 60 / 120 / 240 fps，说明这是被压缩过的副本` +
+        (isIOS ? '，请按上面的方法先「存储到文件」，再用「选取文件」重新选择。' : '，请从「文件」里选拍摄的原视频。') +
+        '如果拍的时候就是 30 fps，可以直接上传（误差约 ±3–4 cm）。';
+    }
+  } else {
+    meta.innerHTML = `<span>大小</span><span>${mb(f.size)}</span>`;
+    v.className = 'verdict warn'; v.textContent = '读不出这个视频的帧率（可能不是 MP4 / MOV），可以照样上传，电脑上会再识别一次。';
+  }
+  $('send').disabled = false;
+});
+
+$('send').addEventListener('click', async () => {
+  if (!file || busy) return;
+  if (!connReady) { setStatus('还没连上电脑，请稍等或刷新本页重新连接。', 'bad'); return; }
+  busy = true; $('send').disabled = true; $('file').disabled = true;
+  $('bar').classList.remove('hidden'); $('barFill').style.width = '0';
+  setStatus('正在上传…请保持本页在前台，不要锁屏。');
+  const f = file, dc = conn.dataChannel, CHUNK = 64 * 1024, HIGH = 4 * 1024 * 1024, t0 = Date.now();
+  let failed = null, doneAck = null;
+  const finished = new Promise(res => { onMsg = m => {
+    if (m.t === 'progress') {
+      const p = m.got / f.size, s = (Date.now() - t0) / 1000;
+      $('barFill').style.width = (p * 100).toFixed(1) + '%';
+      setStatus(`正在上传 ${Math.floor(p * 100)}% · ${mb(m.got)} / ${mb(f.size)}` + (s > 1 ? ` · ${(m.got / 1048576 / s).toFixed(1)} MB/s` : ''));
+    } else if (m.t === 'done') { doneAck = m; res(); }
+    else if (m.t === 'error' || m.t === 'busy' || m.t === 'closed') { failed = failed || m.t; res(); }
+  }; });
+  try {
+    dc.send(JSON.stringify({ t: 'meta', name: f.name || 'video.mp4', size: f.size, type: f.type || '' }));
+    dc.bufferedAmountLowThreshold = 1024 * 1024;
+    for (let off = 0; off < f.size && !failed; off += CHUNK) {
+      if (dc.bufferedAmount > HIGH) await new Promise(r => { const h = () => { dc.removeEventListener('bufferedamountlow', h); r(); }; dc.addEventListener('bufferedamountlow', h); });
+      if (dc.readyState !== 'open') { failed = 'closed'; break; }
+      dc.send(await f.slice(off, Math.min(f.size, off + CHUNK)).arrayBuffer());
+    }
+    if (!failed) dc.send(JSON.stringify({ t: 'end' }));
+  } catch (e) { failed = failed || 'send'; console.warn(e); }
+  if (!failed) await finished;
+  busy = false; $('file').disabled = false; onMsg = null;
+  if (doneAck && doneAck.size === f.size) {
+    $('barFill').style.width = '100%';
+    setStatus('✓ 已发送到电脑，电脑上的 JumpMeter 会自动载入。可以继续选下一段。', 'ok'); file = null; $('send').disabled = true;
+  } else if (failed === 'busy') { setStatus('电脑正在接收另一段视频，请稍后再传。', 'bad'); $('send').disabled = false; }
+  else { setStatus('上传中断了：电脑上的页面关掉了，或手机锁屏 / 切到后台。请重新扫码再传。', 'bad'); $('send').disabled = false; }
+});
+</script>
+</body>
+</html>

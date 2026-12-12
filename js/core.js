@@ -1,0 +1,140 @@
+// JumpMeter · 页面基础：全局状态、载入视频、视频尺寸
+// 普通脚本（非 module），按 index.html 里的顺序加载，共享全局作用域；双击本地打开也能用。
+'use strict';
+const $ = id => document.getElementById(id);
+const video = $('video'), overlay = $('overlay'), octx = overlay.getContext('2d');
+const tl = $('timeline'), tctx = tl.getContext('2d');
+const G = 9.80665;
+
+let takeoffIdx = null, landingIdx = null;
+let jumps = [], sel = -1;   // all detected / added jumps: [{takeoff, landing}], sel = index being viewed
+let series = null;        // [{idx, foot, hip, lm}] from pose analysis
+const APP_VERSION = '2026-12-12c（上传区：电脑上传 + 手机扫码并排）';
+console.info('[JumpMeter] version', APP_VERSION);
+let landmarker = null, landmarkerUsed = false, tsBase = 0, autoRunAfterLoad = false;   // VIDEO mode needs strictly increasing timestamps
+
+// 跳箱模式: the jumper lands on a raised box, so flight time (which assumes landing at take-off height) can't be used.
+// Height = rise of the hips from take-off to the apex instead (see boxCalc() in controls.js). Remembered in this browser.
+const isBoxMode = () => !!($('boxMode') && $('boxMode').checked);
+const fps = () => Math.max(1, parseFloat($('fps').value) || 30);
+const totalFrames = () => Math.floor((video.duration || 0) * fps());
+const curIdx = () => Math.min(totalFrames() - 1, Math.floor(video.currentTime * fps() + 1e-6));
+
+function seekTo(idx) {
+  idx = Math.max(0, Math.min(totalFrames() - 1, idx));
+  return new Promise(res => {
+    const t = (idx + 0.5) / fps();             // middle of the frame avoids boundary ambiguity
+    if (Math.abs(video.currentTime - t) < 1e-4) return res();
+    video.addEventListener('seeked', () => res(), { once: true });
+    video.currentTime = t;
+  });
+}
+
+let objectUrl = null;
+let currentFile = null, isTranscoded = false, transcoding = false, usingDataUrl = false;
+// Normal pages get a blob: URL. Some sandboxed previews (e.g. Claude's artifact preview) replace blob URLs with a scheme
+// the <video> element can't open, so fall back to a data: URL there (uses more memory, but works).
+function setVideoSource(f) {
+  if (objectUrl) { try { URL.revokeObjectURL(objectUrl); } catch {} objectUrl = null; }
+  let u = null;
+  try { u = URL.createObjectURL(f); } catch {}
+  if (u && u.startsWith('blob:')) { objectUrl = u; usingDataUrl = false; video.src = u; return; }
+  useDataUrl(f);
+}
+function useDataUrl(f) {
+  usingDataUrl = true;
+  $('autoNote').textContent = '视频载入中…';
+  const r = new FileReader();
+  r.onload = () => { if (currentFile === f) video.src = r.result; };
+  r.onerror = () => videoProblem('读取文件失败。', '读取文件失败');
+  r.readAsDataURL(f);
+}
+function loadFile(f, transcoded = false) {
+  if (!f || transcoding) return;
+  if (!transcoded) { histId = null; histThumb = null; }
+  currentFile = f; isTranscoded = transcoded;
+  const isVideo = (f.type || '').startsWith('video/') || /\.(mp4|mov|m4v|webm|mkv|avi|3gp)$/i.test(f.name || '');
+  if (!isVideo) { flashDrop(`「${f.name || '剪贴板内容'}」不是视频文件`, true); return; }
+  setVideoSource(f);
+  clearTimeout(flashTimer); $('fileName').style.color = '';
+  $('fileName').textContent = f.name || '粘贴的视频';
+  $('stage').classList.add('loaded');
+  takeoffIdx = landingIdx = null; series = null; scanDebug = null; jumps = []; sel = -1; renderJumps();
+  if (!transcoded) rangeSel = null;
+  $('autoNote').textContent = ''; $('fpsNote').textContent = '';
+  compute();
+}
+const fileNameDefault = $('fileName').innerHTML;
+let flashTimer = null;
+function flashDrop(msg, bad) {
+  const el = $('fileName');
+  const restore = video.src ? el.textContent : null;
+  el.textContent = msg; el.style.color = bad ? 'var(--warn)' : '';
+  clearTimeout(flashTimer);
+  flashTimer = setTimeout(() => { el.style.color = ''; restore != null ? el.textContent = restore : el.innerHTML = fileNameDefault; }, 3000);
+}
+const pickVideo = list => [...(list || [])].find(f => (f.type || '').startsWith('video/')) || (list && list[0]);
+$('file').addEventListener('change', e => { loadFile(e.target.files[0]); e.target.value = ''; });
+
+// Paste a video file (copied in Finder / Explorer) anywhere on the page with Ctrl/Cmd+V
+document.addEventListener('paste', e => {
+  const files = e.clipboardData && e.clipboardData.files;
+  let f = pickVideo(files);
+  if (!f && e.clipboardData) {
+    for (const it of e.clipboardData.items) if (it.kind === 'file') { f = it.getAsFile(); if (f) break; }
+  }
+  if (f) { e.preventDefault(); loadFile(f); }
+  else if (!(e.target.tagName === 'INPUT')) flashDrop('剪贴板里没有视频文件：请在文件管理器里复制视频文件本身', true);
+});
+
+// Drag & drop onto the whole window
+let dragDepth = 0;
+const dropEl = document.querySelector('.drop');
+window.addEventListener('dragenter', e => { if ([...e.dataTransfer.types].includes('Files')) { dragDepth++; document.body.classList.add('dragging'); } });
+window.addEventListener('dragleave', () => { if (--dragDepth <= 0) { dragDepth = 0; document.body.classList.remove('dragging'); } });
+window.addEventListener('dragover', e => { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; });
+window.addEventListener('drop', e => {
+  e.preventDefault(); dragDepth = 0; document.body.classList.remove('dragging');
+  loadFile(pickVideo(e.dataTransfer.files));
+});
+
+const CODEC_HELP = '这通常是 iPhone 默认的 HEVC（H.265）格式，Chrome / Edge 在不少电脑上解不了。解决办法：① iPhone 设置 → 相机 → 格式 → 选「兼容性最佳」后重拍；② 或用剪映、HandBrake 等把视频转成 H.264 编码的 MP4；③ Mac 上可以试试用 Safari 打开本页。';
+// Size the video box to the video's own aspect ratio (landscape, portrait, square…) so the whole frame is visible
+// and the skeleton overlay lines up pixel-for-pixel with the picture.
+function sizeStage() {
+  const st = $('stage');
+  if (!video.videoWidth || !st.classList.contains('loaded')) {
+    ['width', 'height', 'aspect-ratio', 'margin-left', 'margin-right', 'max-width'].forEach(k => st.style.removeProperty(k));
+    return;
+  }
+  const ratio = video.videoWidth / video.videoHeight;
+  // portrait / square video: video on the left, foot-height curve beside it instead of wide black bars
+  const portrait = ratio < 0.95;
+  $('cardVideo').classList.toggle('portrait', portrait);
+  const body = $('vidBody');
+  const availW = portrait ? Math.round(body.clientWidth * (vidZoom ? 0.62 : 0.42)) : body.clientWidth;
+  const maxH = Math.max(360, Math.round(window.innerHeight * (vidZoom ? 0.92 : 0.66)));
+  let w = availW, h = w / ratio;
+  if (h > maxH) { h = maxH; w = h * ratio; }
+  Object.assign(st.style, { width: Math.round(w) + 'px', height: Math.round(h) + 'px', aspectRatio: 'auto',
+                            maxWidth: '100%', marginLeft: 'auto', marginRight: 'auto' });
+  Object.assign(video.style, { width: '100%', height: '100%', maxHeight: 'none', objectFit: 'contain' });
+}
+window.addEventListener('resize', sizeStage);
+let vidZoom = false;
+$('zoomVid').onclick = () => {
+  vidZoom = !vidZoom; $('zoomVid').textContent = vidZoom ? '适应窗口' : '放大视频';
+  sizeStage(); if (typeof render === 'function') render();
+};
+function videoProblem(msg, reason) {
+  $('auto').disabled = true; $('estFps').disabled = true;
+  $('stage').classList.remove('loaded'); sizeStage();
+  // Real decode failure: convert to H.264 inside the browser once, then reload. (Videos that decode, e.g. HDR, never get here.)
+  if (currentFile && !isTranscoded && !transcoding) {
+    video.removeAttribute('src'); video.load();      // release the copy the failed <video> was holding
+    transcode(currentFile, reason); return;
+  }
+  $('autoNote').innerHTML = `<b>视频无法解码：</b>${msg}`;
+  $('fileName').style.color = 'var(--warn)';
+}
+

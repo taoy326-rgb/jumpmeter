@@ -1,0 +1,383 @@
+// JumpMeter · 起跳/落地检测：髋部抛物线拟合
+// 普通脚本（非 module），按 index.html 里的顺序加载，共享全局作用域；双击本地打开也能用。
+'use strict';
+// ---------- hip-trajectory parabola fit ----------
+// In the air the body's centre of mass is in free fall, so the hip follows y(t) = a·t² + b·t + c exactly (up to
+// landmark noise). The free-flight phase is the longest stretch of frames that fits one parabola whose curvature
+// matches gravity; where the fit breaks down is push-off (before) and impact (after).
+function fitParabola(P) {
+  const n = P.length, t0 = P.reduce((s, p) => s + p.t, 0) / n;
+  let s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, y0 = 0, y1 = 0, y2 = 0;
+  for (const p of P) {
+    const x = p.t - t0, x2 = x * x;
+    s0++; s1 += x; s2 += x2; s3 += x2 * x; s4 += x2 * x2; y0 += p.y; y1 += x * p.y; y2 += x2 * p.y;
+  }
+  const det3 = (m) => m[0]*(m[4]*m[8]-m[5]*m[7]) - m[1]*(m[3]*m[8]-m[5]*m[6]) + m[2]*(m[3]*m[7]-m[4]*m[6]);
+  const M = [s4, s3, s2, s3, s2, s1, s2, s1, s0], D = det3(M);
+  if (!D) return null;
+  const a = det3([y2, s3, s2, y1, s2, s1, y0, s1, s0]) / D;
+  const b = det3([s4, y2, s2, s3, y1, s1, s2, y0, s0]) / D;
+  const c = det3([s4, s3, y2, s3, s2, y1, s2, s1, y0]) / D;
+  const f = t => a * (t - t0) ** 2 + b * (t - t0) + c;
+  const sigma = Math.sqrt(P.reduce((s, p) => s + (p.y - f(p.t)) ** 2, 0) / Math.max(1, n - 3));
+  return { a, b, c, t0, f, sigma };
+}
+
+// H: [{idx, t, y}] hip samples (y in normalized image units, down = +), seed: [i0, i1] indices into H around the apex.
+// Returns { i0, i1, fit } = the free-flight stretch, or null.
+
+function growFlight(H, seed, leg, minI, maxI, allow = () => true) {
+  let [i0, i1] = seed;
+  let fit = fitParabola(H.slice(i0, i1 + 1));
+  if (!fit) return null;
+  const tol = () => Math.max(3 * fit.sigma, 0.012 * leg);
+  const ok = k => allow(k) && Math.abs(H[k].y - fit.f(H[k].t)) <= tol();
+  for (let changed = true; changed;) {
+    changed = false;
+    if (i0 - 1 >= minI && H[i0].idx - H[i0 - 1].idx <= 2 && ok(i0 - 1)) { i0--; changed = true; }
+    if (i1 + 1 <= maxI && H[i1 + 1].idx - H[i1].idx <= 2 && ok(i1 + 1)) { i1++; changed = true; }
+    if (changed) fit = fitParabola(H.slice(i0, i1 + 1)) || fit;
+  }
+  return { i0, i1, fit };
+}
+// value at percentile q of `vals` within ±half frames of each sample (samples sorted by idx); keep(j, k) filters
+// half = frames on each side, or [back, forward] for an asymmetric window (box-jump mode looks only backwards)
+function rollingPct(idxs, vals, half, q, keep = null) {
+  const [hb, hf] = Array.isArray(half) ? half : [half, half];
+  const out = new Array(idxs.length);
+  let lo = 0, hi = 0;
+  for (let k = 0; k < idxs.length; k++) {
+    while (idxs[lo] < idxs[k] - hb) lo++;
+    if (hi < k) hi = k;
+    while (hi + 1 < idxs.length && idxs[hi + 1] <= idxs[k] + hf) hi++;
+    const w = [];
+    for (let j = lo; j <= hi; j++) if (vals[j] != null && (!keep || keep(j, k))) w.push(vals[j]);
+    w.sort((a, b) => a - b);
+    out[k] = w.length ? w[Math.min(w.length - 1, Math.floor(w.length * q))] : null;
+  }
+  return out;
+}
+var viewInfo = null;     // { signal: 'hip' | 'foot', hipFrac, frontal } of the last analysis
+
+function detectFlight() {
+  const F = fps(), box = isBoxMode();
+  // feet are required; hips are optional (camera on the floor often cuts the upper body off)
+  // feet must be clearly seen and inside the picture (DJI test: walking up to the camera with the feet cut off
+  // gave visibility ≈ 0.3 and ankle x < 0, and produced a fake "jump")
+  const inFrame = p => !p.lm || [27, 28].every(i => !p.lm[i] || (p.lm[i].x > -0.02 && p.lm[i].x < 1.02 && p.lm[i].y < 1.02));
+  // box mode: box jumps are filmed close and low, often in gym lighting; the feet's visibility then sits at 0.3–0.5 through
+  // the take-off (jump box/1.mov: 0.15–0.45) and the 0.5 gate threw the whole take-off away. In-frame check still applies.
+  const visMin = box ? 0.25 : 0.5;
+  const pts = series.filter(p => p.foot != null && (p.visFoot ?? p.vis ?? 1) >= visMin && inFrame(p));
+  if (pts.length < 10) { $('autoNote').textContent = '没有稳定识别到双脚，请确认双脚始终在画面里。'; return; }
+  const idxs = pts.map(p => p.idx);
+  const sm = pts.map((p, k) => ({ idx: p.idx, v: median(pts.slice(Math.max(0, k - 1), k + 2).map(q => q.foot)) }));
+  const smv = sm.map(p => p.v);
+  const hipOK = p => p.hip != null && (p.visHip ?? p.vis ?? 1) >= 0.5 && p.hip > 0.02 && p.hip < 0.98;
+  const hipFrac = pts.filter(hipOK).length / pts.length;
+  const signal = hipFrac >= 0.8 ? 'hip' : 'foot';
+  // body size in image units: hip-to-foot if hips are visible, otherwise 2 × shin (knee-to-ankle)
+  const shin = median(pts.filter(p => p.lm).map(p => Math.abs((p.lm[27].y + p.lm[28].y) / 2 - (p.lm[25].y + p.lm[26].y) / 2)));
+  let leg = signal === 'hip' ? median(pts.filter(hipOK).map(p => p.foot - p.hip)) : 2 * shin;
+  if (!(leg > 0.02)) leg = 0.3;
+  const thr = 0.06 * leg;
+  // LOCAL baselines (±1.5 s): the person may drift towards / away from the camera, so the floor line moves in the image
+  // box-jump mode: the jumper lands on a box, so everything after take-off sits higher than the floor. Baselines look
+  // only backwards (last 1.2 s), so the floor and standing height are always those of the take-off side.
+  const half = box ? [Math.round(1.2 * F), 0] : Math.round(0.6 * F);   // ±0.6 s: follows camera drift / walking, still long enough to span one flight
+  const groundL = rollingPct(idxs, smv, half, 0.8);
+  // unbiased local floor: median of the foot values near the ground line
+  const floorL = rollingPct(idxs, pts.map(p => p.foot), half, 0.5, (j, k) => pts[j].foot >= groundL[k] - thr);
+  const onFloor = k => smv[k] >= floorL[k] - 0.03 * leg;
+  const offFloor = k => smv[k] < floorL[k] - 0.02 * leg;          // gate for growing the free-flight parabola
+  // side vs front/back view: ankles are far apart sideways only when the camera looks from the front or back
+  const W = video.videoWidth || 1, Hh = video.videoHeight || 1;
+  const spread = median(pts.filter(p => p.lm).map(p => Math.abs(p.lm[27].x - p.lm[28].x) * W)) / ((shin || 0.1) * Hh);
+  viewInfo = { signal, hipFrac: +hipFrac.toFixed(2), frontal: spread > 0.3 };
+
+  // ---- the signal that follows a free-flight parabola: hips if visible, else the lowest foot point
+  const S = pts.map(p => ({ idx: p.idx, t: p.idx / F, y: signal === 'hip' ? (hipOK(p) ? p.hip : null) : p.foot }));
+  // seeds
+  let isSeed;
+  if (signal === 'hip') {
+    const standL = rollingPct(idxs, pts.map(p => (hipOK(p) ? p.hip : null)), half, 0.2, (j, k) => smv[j] >= groundL[k] - thr * 0.35);
+    const Hs = S.map((p, k) => p.y == null ? null : median(S.slice(Math.max(0, k - 1), k + 2).filter(q => q.y != null).map(q => q.y)));
+    isSeed = k => Hs[k] != null && standL[k] != null && Hs[k] < standL[k] - 0.05 * leg && offFloor(k);
+  } else {
+    isSeed = k => smv[k] < groundL[k] - thr;
+  }
+  const seeds = []; let st0 = null;
+  for (let k = 0; k <= S.length; k++) {
+    const up = k < S.length && isSeed(k);
+    if (up && st0 == null) st0 = k;
+    if (!up && st0 != null) {
+      const last = seeds[seeds.length - 1];
+      if (last && S[st0].idx - S[last[1]].idx <= Math.max(2, Math.round(0.05 * F))) last[1] = k - 1; else seeds.push([st0, k - 1]);
+      st0 = null;
+    }
+  }
+  // front/rear view: moving toward/away from the camera bends the image-space parabola (perspective), so the
+  // gravity-derived leg length runs high (DJI rear-view test: 1.37–1.57 m on real jumps) → wider window there
+  // box mode: after landing the hips stay high (standing on the box), so a seed runs on long after the flight. Keep it
+  // only up to the first apex (the hip's first clear turn downward); the parabola is then grown from there.
+  if (box) {
+    const Hy = S.map(p => p.y);
+    for (const sd of seeds) {
+      let best = Infinity, bk = sd[0];
+      for (let k = sd[0]; k <= sd[1] && S[k].idx - S[sd[0]].idx <= 1.0 * F; k++) {
+        if (Hy[k] == null) continue;
+        if (Hy[k] < best) { best = Hy[k]; bk = k; }
+        else if (Hy[k] > best + 0.1 * leg) break;
+      }
+      sd[1] = Math.max(Math.min(sd[1], sd[0] + 2), Math.min(sd[1], bk + 1));
+    }
+  }
+  const legRange = viewInfo.frontal ? (signal === 'hip' ? [0.45, 1.85] : [0.35, 2.0]) : (signal === 'hip' ? [0.45, 1.4] : [0.35, 1.6]);
+  const found = [], slowLegs = []; let rejected = 0, prevEnd = -1;
+  // fit only on samples that have a value (hip may be missing on some frames)
+  seeds.forEach((seed, n) => {
+    if (seed[1] - seed[0] + 1 < 3 || seed[0] <= prevEnd) return;
+    const maxI = n < seeds.length - 1 ? seeds[n + 1][0] - 1 : S.length - 1;
+    const valid = k => S[k].y != null;
+    const sub = []; for (let k = seed[0]; k <= seed[1]; k++) if (valid(k)) sub.push(k);
+    if (sub.length < 3) { rejected++; return; }
+    // work on a compacted index space of valid samples
+    const map = []; for (let k = prevEnd + 1; k <= maxI; k++) if (valid(k)) map.push(k);
+    const Hc = map.map(k => S[k]);
+    const s0 = map.indexOf(sub[0]), s1 = map.indexOf(sub[sub.length - 1]);
+    const g = growFlight(Hc, [s0, s1], leg, 0, Hc.length - 1, c => offFloor(map[c]));
+    if (!g) { rejected++; return; }
+    const i0 = map[g.i0], i1 = map[g.i1];
+    const scale = g.fit.a > 0 ? G / (2 * g.fit.a) : NaN;            // metres per normalized-y unit
+    const legM = leg * scale, dur = S[i1].t - S[i0].t;
+    // apex: the feet must really be off the floor there
+    let apexK = i0, best = Infinity;
+    for (let k = i0; k <= i1; k++) { const y = g.fit.f(S[k].t); if (y < best) { best = y; apexK = k; } }
+    const near = []; for (let k = 0; k < pts.length; k++) if (Math.abs(pts[k].idx - S[apexK].idx) <= Math.max(2, Math.round(0.03 * F))) near.push(k);
+    const floorApex = median(near.map(k => floorL[k]).filter(v => v != null));
+    const apexLift = near.length ? median(near.map(k => floorApex - pts[k].foot)) : 0;
+    if (apexLift < 0.06 * leg) { rejected++; return; }
+    if (legM >= legRange[1] && legM < 0.9 * 40 * 40 && dur >= 0.12) slowLegs.push(legM);
+    if (!(legM > legRange[0] && legM < legRange[1]) || dur < 0.12) { rejected++; return; }
+    prevEnd = i1;
+    // contact frames from the feet: last frame on the floor before the apex, first one after
+    const margin = Math.max(3, Math.round(0.1 * F));
+    let kT = null, kL = null;
+    for (let k = apexK; k >= 0 && pts[k].idx >= S[i0].idx - margin; k--) if (onFloor(k)) { kT = k; break; }
+    // box mode: the feet come to rest on the box, higher than the floor. Box top = where the foot stops moving
+    // after the apex (range < 3 % of leg length over 0.1 s), median over the next 0.25 s.
+    let boxTop = null, kStop = null;
+    if (box) {
+      const n = Math.max(3, Math.round(0.1 * F)), footMinAir = Math.min(...smv.slice(i0, i1 + 1));
+      for (let k = apexK; k + n < pts.length && pts[k].idx <= S[apexK].idx + 1.0 * F; k++) {
+        const w = smv.slice(k, k + n + 1);
+        // …and it has just come down fast (an impact), so a slow foot near the top of the flight doesn't count
+        const kb = Math.max(apexK, k - n);
+        if (smv[k] > footMinAir + 0.05 * leg && smv[k] - smv[kb] > 0.05 * leg && Math.max(...w) - Math.min(...w) < 0.03 * leg) { kStop = k; break; }
+      }
+      if (kStop != null) {
+        boxTop = median(pts.filter(p => p.idx >= pts[kStop].idx && p.idx <= pts[kStop].idx + 0.25 * F).map(p => p.foot));
+        if (boxTop >= floorApex - 0.03 * leg) boxTop = null;            // came back down to the floor: a normal landing
+      }
+      if (boxTop == null) for (let k = apexK; k < pts.length && pts[k].idx <= S[i1].idx + margin; k++) if (onFloor(k)) { kL = k; break; }
+    } else
+    for (let k = apexK; k < pts.length && pts[k].idx <= S[i1].idx + margin; k++) if (onFloor(k)) { kL = k; break; }
+    let footFlightT = null;                                  // sub-frame flight time from the foot, if available
+    // null = the feet weren't seen well enough around that contact (e.g. at the bottom edge, close to the camera)
+    const gapOK = (x, y) => x != null && x >= 0 && x < S.length && Math.abs(S[x].idx - S[y].idx) <= margin;
+    let footTake = kT != null ? pts[kT].idx : gapOK(i0 - 1, i0) ? S[i0 - 1].idx : null;
+    let footLand = kL != null ? pts[kL].idx : boxTop != null ? pts[kStop].idx : gapOK(i1 + 1 < S.length ? i1 + 1 : null, i1) ? S[i1 + 1].idx : null;
+    // refine with foot speed: in the first/last airborne frames the foot moves at ≥ half its take-off/landing
+    // speed, while on the ground it only creeps (heel raise, perspective, landmark jitter). Start mid-ascent /
+    // mid-descent, where the foot is surely in the air, and walk outwards while it keeps moving fast.
+    // (DJI rear view: the plain floor-level test put take-off up to 6 frames early because the lowest foot
+    // point drifts up before toe-off.) Speeds are taken over ~20 ms so high frame rates aren't swamped by jitter.
+    const refine = (P, aI, useT, useL, kTi, kLi, landFloor = null) => {
+      const w = Math.max(1, Math.round(F / 50));
+      // mid-height on each side, measured against that side's own floor (the jumper may drift toward/away from
+      // the camera, so the floor line before take-off and after landing can sit at different image heights)
+      const span = Math.max(3, Math.round(0.2 * F)), footMin = Math.min(...P.slice(i0Pt(), i1Pt() + 1).map(p => p.foot));
+      function i0Pt() { let k = aI; while (k > 0 && P[k].idx > S[i0].idx) k--; return k; }
+      function i1Pt() { let k = aI; while (k < P.length - 1 && P[k].idx < S[i1].idx) k++; return k; }
+      const sideFloor = (a, b) => median(P.filter(p => p.idx >= a && p.idx <= b).map(p => p.foot));
+      const fT = kTi != null ? sideFloor(P[kTi].idx - span, P[kTi].idx) : floorApex;
+      const fL = landFloor != null ? landFloor : kLi != null ? sideFloor(P[kLi].idx, P[kLi].idx + span) : floorApex;
+      const lo = S[i0].idx - 2 * margin, hi = S[i1].idx + 2 * margin;   // the hip fit can stop a few frames short
+      // airborne segment next to each contact: foot between 15 % and 50 % of its lift above that side's floor.
+      // Its least-squares slope is the foot speed just after take-off / before landing (≈ 0.85 v0), robust to
+      // jitter; contact = where the smoothed speed drops below half of it, walking out from the segment.
+      const segment = (from, dir, floor) => {
+        const lift = floor - footMin, top = floor - 0.5 * lift, bot = floor - 0.15 * lift, seg = [];
+        for (let k = from; k >= 0 && k < P.length && P[k].idx >= lo && P[k].idx <= hi; k += dir) {
+          if (P[k].foot > bot) break;
+          if (P[k].foot >= top) seg.push(k);
+        }
+        if (seg.length < 2) return null;
+        const xs = seg.map(k => P[k].idx), ys = seg.map(k => P[k].foot), mx = xs.reduce((a, b) => a + b) / xs.length,
+              my = ys.reduce((a, b) => a + b) / ys.length;
+        const sl = xs.reduce((a, x, i) => a + (x - mx) * (ys[i] - my), 0) / xs.reduce((a, x) => a + (x - mx) ** 2, 0);
+        return { edge: seg[seg.length - 1], speed: Math.abs(sl) };
+      };
+      const sT = useT ? segment(aI, -1, fT ?? floorApex) : null, sL = useL ? segment(aI, +1, fL ?? floorApex) : null;
+      // smoothed speed (central differences over ±w, averaged over 3 neighbours) and the sub-frame time where it
+      // crosses half the in-flight speed, so one jittery landmark can't move the contact by a frame. Real feet
+      // ramp up at toe-off and ramp down on a toe-first landing, so the half-speed crossing sits ~20 ms inside the
+      // flight; the +0.01 s (take-off) / −0.02 s (landing seed) shifts were calibrated on the DJI test video (manual marks) and leave the ideal-step
+      // simulations unchanged. Jitter test (σ = 0.002 added to the DJI landmarks): height spread 2–3.5 → 0.7–2 cm.
+      const thT = sT ? 0.5 * sT.speed : 0, thL = sL ? 0.5 * sL.speed : 0, rampT = 0.01 * F, rampF = 0.02 * F;
+      const vel = k => {
+        let sum = 0, c = 0;
+        for (let j = k - w; j <= k + w; j += w) {
+          if (j - w < 0 || j + w >= P.length) continue;
+          const dt = P[j + w].idx - P[j - w].idx; if (dt > 4 * w) continue;
+          sum += (P[j + w].foot - P[j - w].foot) / dt; c++;
+        }
+        return c ? sum / c : NaN;                                   // + = moving down, per frame
+      };
+      let vTake = null, vLand = null, tTake = null, tLand = null;
+      if (sT && thT > 0) {
+        let k = sT.edge; while (k > 0 && P[k].idx > lo && -vel(k) >= thT) k--;
+        const a = -vel(k), b = -vel(k + 1);
+        if (P[k].idx > lo && a < thT && b > a) { tTake = P[k].idx + (thT - a) / (b - a) * (P[k + 1].idx - P[k].idx) + rampT; vTake = Math.floor(tTake); }
+      }
+      if (sL && thL > 0) {
+        let q = sL.edge; while (q < P.length - 1 && P[q].idx < hi && vel(q) >= thL) q++;
+        const a = vel(q - 1), b = vel(q);
+        if (P[q].idx < hi && b < thL && a > b) vLand = Math.ceil(P[q - 1].idx + (a - thL) / (a - b) * (P[q].idx - P[q - 1].idx) - rampF);
+      }
+      // landing is an impact: the foot's downward speed collapses within one frame. Snap to the frame with the
+      // sharpest deceleration (most negative 2nd difference) next to the speed estimate. On rear views the foot
+      // keeps sliding down in the image after contact (it comes toward the camera), which made the plain speed
+      // threshold call contact late (DJI jump 3: 1522 instead of 1520).
+      if (vLand != null) {
+        const iL = P.findIndex(p => p.idx >= vLand);
+        let best = Infinity, bk = null, bi = -1;
+        for (let k = iL - 2 * w; iL >= 0 && k <= iL + w; k++) {
+          if (k - w < 0 || k + w >= P.length || P[k + w].idx - P[k - w].idx > 4 * w) continue;
+          const d2 = P[k + w].foot - 2 * P[k].foot + P[k - w].foot;
+          if (d2 < best) { best = d2; bk = P[k].idx; bi = k; }
+        }
+        if (bk != null && best < 0) {
+          vLand = bk;
+          // sub-frame: vertex of the deceleration peak; contact lies between frame L−1 and L (centre L − 0.5)
+          const d2at = k => (k - w >= 0 && k + w < P.length) ? P[k + w].foot - 2 * P[k].foot + P[k - w].foot : null;
+          const dm = d2at(bi - 1), dp = d2at(bi + 1), den = dm != null && dp != null ? dm - 2 * best + dp : 0;
+          const off = den > 0 ? Math.max(-0.5, Math.min(0.5, 0.5 * (dm - dp) / den)) : 0;
+          tLand = bk - 0.5 + off;
+        }
+      }
+      return { vTake, vLand, tTake, tLand };
+    };
+    let { vTake, vLand, tTake, tLand } = refine(pts, apexK, kT != null, kL != null || boxTop != null, kT, kL, boxTop);
+    // a contact whose feet failed the visibility gate (e.g. right at the bottom edge, close to the camera):
+    // retry that side on every tracked foot point, against the floor level seen at the apex
+    let looseSide = false;
+    if (kT == null || (kL == null && boxTop == null)) {
+      const PL = series.filter(p => p.foot != null && p.foot < 1 && (p.visFoot ?? p.vis ?? 1) >= 0.1);
+      const aL = PL.findIndex(p => p.idx >= pts[apexK].idx);
+      if (aL > 0) {
+        const r2 = refine(PL, aL, kT == null, kL == null && boxTop == null, null, null);
+        if (kT == null && r2.vTake != null) { vTake = r2.vTake; tTake = r2.tTake; looseSide = true; }
+        if (kL == null && boxTop == null && r2.vLand != null) { vLand = r2.vLand; tLand = r2.tLand; looseSide = true; }
+      }
+    }
+    // box mode below 40 fps: take-off from where the foot leaves the floor line. The speed-threshold refinement above
+    // averages over ±2 frames, which at 25 fps (0.2 s) reaches back into the push-off and put take-off a frame early
+    // (jump box/1.mov: 43 vs 44 by eye, ≈ 10 cm). Last frame on the floor = kT; sub-frame toe-off = where the line
+    // through the first two airborne frames meets that side's floor, kept inside [kT, kT + 1]. At ≥ 50 fps both agree
+    // (jump box/2.mov: 58.10 vs 58.07) and the speed method is kept: it copes better with the heel lifting before
+    // toe-off, which this floor-line test reads as an early take-off (first test video, jump 1: 545 vs 546).
+    if (box && F < 40 && kT != null && kT + 2 < pts.length && pts[kT + 1].idx - pts[kT].idx === 1 && pts[kT + 2].idx - pts[kT + 1].idx === 1) {
+      const fT = median(pts.filter((p, k) => k <= kT && p.idx >= pts[kT].idx - 0.2 * F && onFloor(k)).map(p => p.foot));
+      const a1 = pts[kT + 1], a2 = pts[kT + 2], dv = a1.foot - a2.foot;
+      if (fT != null && dv > 0) {
+        tTake = Math.max(pts[kT].idx, Math.min(a1.idx, a1.idx - (fT - a1.foot) / dv));
+        vTake = pts[kT].idx;
+      }
+    }
+    // box mode: contact with the box = first frame after the foot's highest point that has come at least halfway back
+    // down to the box top (the feet often clear the box by only a few cm)
+    if (box && boxTop != null) {
+      let kp = apexK; for (let k = apexK; k <= kStop; k++) if (pts[k].foot < pts[kp].foot) kp = k;
+      const thrL = boxTop - 0.5 * (boxTop - pts[kp].foot);
+      for (let k = kp; k <= kStop + 2 && k < pts.length; k++) if (pts[k].foot >= thrL) { vLand = pts[k].idx; break; }
+      tLand = null;
+    }
+    {
+      if (vTake != null && (vLand ?? footLand ?? Infinity) > vTake + 2) footTake = vTake;
+      if (vLand != null && vLand > (vTake ?? footTake ?? -Infinity) + 2) footLand = vLand;
+      if (vTake != null && vLand != null && tTake != null && tLand != null && tLand > tTake) footFlightT = (tLand - tTake) / F;
+    }
+    // sub-frame contact times from the parabola: hip mode → hip reaches floor − (hip-to-toe length in the air);
+    // foot mode → the foot parabola itself reaches the floor
+    let yC = null;
+    if (box) { /* tucked legs and a raised landing: the hip-to-toe contact geometry doesn't apply */ }
+    else if (signal === 'hip') {
+      const air = pts.filter((p, k) => p.idx >= S[i0].idx && p.idx <= S[i1].idx && hipOK(p) && smv[k] < floorL[k] - thr);
+      const flightLeg = air.length >= 3 ? median(air.map(p => p.foot - p.hip)) : null;
+      if (flightLeg > 0) yC = floorApex - flightLeg;
+    } else yC = floorApex;
+    let takeoff = footTake, landing = footLand, flightT = null, timing = 'frames';
+    if (yC != null) {
+      const { a: A, b: B, c: C, t0: T0c } = g.fit, disc = B * B - 4 * A * (C - yC);
+      if (disc > 0) {
+        const r = Math.sqrt(disc), tA = T0c + (-B - r) / (2 * A), tB = T0c + (-B + r) / (2 * A);
+        const fT = Math.floor(tA * F + 1e-9), fL = Math.ceil(tB * F - 1e-9);
+        // trust the sub-frame times only if they agree with what the feet show (±max(2 frames, 0.04 s)). Not used
+        // on its own: the hip-to-toe length changes between push-off and flight (video 2: 41 frames vs 28 real)
+        const tolF = Math.max(2, Math.round(0.04 * F));
+        if (footTake != null && footLand != null && Math.abs(fT - footTake) <= tolF && Math.abs(fL - footLand) <= tolF && tB > tA) {
+          takeoff = fT; landing = fL; flightT = tB - tA; timing = 'parabola';
+        }
+      }
+    }
+    if (box) { flightT = null; timing = tTake != null && takeoff === footTake ? 'foot' : 'frames'; }
+    else if (flightT == null && footFlightT > 0 && takeoff === footTake && landing === footLand) { flightT = footFlightT; timing = 'foot'; }
+    if (takeoff == null || landing == null) { rejected++; return; }   // a contact we couldn't time at all
+    const toeLift = apexLift;
+    const prevJ = found[found.length - 1];
+    if (prevJ && takeoff < prevJ.landing) return;
+    // a real flight is < 1 s (1 s ≈ 1.2 m) and the feet are tracked through most of it
+    const seen = pts.filter(p => p.idx > takeoff && p.idx < landing).length;
+    if ((landing - takeoff) / F > 1.0 || seen < 0.6 * (landing - takeoff - 1)) { rejected++; return; }
+    const nFit = g.i1 - g.i0 + 1;
+    // apex = vertex of the free-flight parabola (sub-frame). With sub-frame contact times the midpoint of the
+    // flight is the same moment by symmetry; keep the vertex unless it falls outside the flight.
+    let apexT = g.fit.a > 0 ? g.fit.t0 - g.fit.b / (2 * g.fit.a) : null;
+    if (!(apexT > (takeoff + 0.5) / F && apexT < (landing - 0.5) / F)) apexT = null;
+    const bx = box ? { tTake: timing === 'foot' ? tTake : null, boxLift: boxTop != null ? floorApex - boxTop : 0, onBox: boxTop != null } : null;
+    found.push({ takeoff, landing, scale, toeLift, flightT, timing, apexT, auto: { takeoff, landing }, method: 'parabola', signal, box: bx,
+                 fit: { frames: nFit, resid_rel: g.fit.sigma / leg, leg_m: legM, sub_frame: timing === 'parabola' || (box && timing === 'foot'), timing, loose_foot: looseSide,
+                        contact_gap_frames: [footTake != null ? footTake - takeoff : null, footLand != null ? footLand - landing : null] } });
+  });
+  // slowed-down export: the body falls k² times too slowly → recover k, fix the frame rate, analyse again
+  if (!found.length && slowLegs.length && !detectFlight.retried) {
+    const k = Math.pow(2, Math.round(Math.log2(Math.sqrt(median(slowLegs) / 0.9))));
+    if (k >= 2 && k <= 32) {
+      const nominal = fps(), real = snapFps(nominal * k);
+      $('fps').value = real; fpsSource = 'physics';
+      showFps(`帧率 <b>${real} fps</b> · 这是慢动作导出的视频（文件标的是 ${nominal} fps，动作被放慢了约 ${k} 倍），已按重力规律自动修正`);
+      detectFlight.retried = true;
+      try { detectFlight(); } finally { detectFlight.retried = false; }
+      return;
+    }
+  }
+  if (!found.length) {
+    $('autoNote').textContent = F < 20 ? `视频帧率只有 ${F} fps，腾空期间只有三四帧，测不出跳跃高度。请用 60 fps 以上重新拍（最好 120 / 240 fps 慢动作）。`
+      : '没找到明显的腾空阶段，请手动标记。' + (box ? '（当前是跳箱模式：起跳要从地面开始，起跳前双脚要在画面里）' : '');
+    return;
+  }
+  jumps = found;
+  // open the highest jump that isn't suspect
+  const hs = jumps.map(jumpHeight);
+  const sus = jumps.map((j, i) => analyseJump(j, i).suspect);
+  const bestI = hs.indexOf(Math.max(...hs.map((h, i) => sus[i] ? -1 : (h ?? -1))));
+  selectJump(bestI < 0 ? 0 : bestI);
+  $('autoNote').innerHTML = (box ? '<b>跳箱模式</b>：' : '') + (jumps.length > 1 ? `识别到 <b style="color:var(--accent)">${jumps.length} 次起跳</b>，已打开最高的一次，可在列表切换。` : '已自动标记。') +
+    (rejected ? `（已忽略 ${rejected} 个不像真正腾空的动作）` : '') +
+    (signal === 'foot' ? '（画面里髋部不完整，本次用脚部轨迹计算）' : '') +
+    (viewInfo.frontal ? '（看起来是正面或背面拍摄，侧面拍摄更准）' : '') +
+    '<b>建议逐帧检查</b>起跳和落地帧，有偏差就跳到正确的帧重新点"标记"。';
+}
+
+compute(); drawTimeline();
