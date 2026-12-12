@@ -447,3 +447,4 @@ body.box-mode .box-only { display:flex; }
 .boxh-row label { font-size:12px; color:var(--dim); }
 .boxh-row .in { max-width:140px; }
 .boxh-row input { font-size:20px; }
+body.box-mode .boxh-row:has(input:placeholder-shown) { outline:1px solid var(--warn); }

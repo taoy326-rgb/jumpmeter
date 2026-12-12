@@ -229,7 +229,9 @@ function renderHeroStatus() {
   if (ccState) pills.push(`<span class="hs-pill ${ccState.level === 'ok' ? 'ok' : 'warn'}">${ccState.text}</span>`);
   const done = (cf === '高' && ccState && ccState.level === 'ok') || manual;
   const sus = a && a.suspect;
-  pills.push(sus ? '<span class="hs-tag bad">可疑 · 不计入成绩</span>' : done ? `<span class="hs-tag ok">${manual ? '已人工确认' : '结果可靠'}</span>` : '<span class="hs-tag warn">待复核：请逐帧核对起跳 / 落地帧</span>');
+  const noBoxH = isBoxMode() && !(parseFloat($('boxH').value) > 0);
+  if (noBoxH) pills.push('<span class="hs-tag warn">未填箱子高度 · 结果可能偏低</span>');
+  else pills.push(sus ? '<span class="hs-tag bad">可疑 · 不计入成绩</span>' : done ? `<span class="hs-tag ok">${manual ? '已人工确认' : '结果可靠'}</span>` : '<span class="hs-tag warn">待复核：请逐帧核对起跳 / 落地帧</span>');
   $('heroStatus').innerHTML = pills.join('');
 }
 
@@ -299,14 +301,16 @@ function computeBox() {
   const cc = b.cc || crossCheck(null);
   $('height').className = ''; $('height').innerHTML = `${b.h.toFixed(1)}<small>cm</small>`;
   const boxCm = cc && !cc.reason && cc.boxCm != null ? cc.boxCm : null;
-  $('detail').innerHTML =
+  // no box height: the hip-curve methods depend on the camera angle and read far too low on oblique / low footage
+  // (jump box/2.mov: 37.8 cm vs 54.2 cm with the 75 cm box entered)
+  $('detail').innerHTML = (b.method !== 'boxh' ? '<span style="color:var(--warn)"><b>还没填箱子高度</b>：现在是按髋部曲线估算的，斜着或贴地拍时会明显偏低。请在左侧「箱子高度」填上（如 75），结果会自动更新。</span><br>' : '') +
     (b.method === 'boxh'
       ? `起跳帧 ${takeoffIdx} → 落箱帧 ${landingIdx}，用时 ${(b.bh.dt * 1000).toFixed(0)} ms @ ${fps()} fps<br>` +
         `箱高法：箱子 ${parseFloat($('boxH').value)} cm，落箱时身体已升高约 ${b.bh.r.toFixed(0)} cm（落箱时腿比起跳时${b.bh.dPost >= 0 ? '弯' : '直'} ${Math.abs(b.bh.dPost).toFixed(0)} cm）<br>起跳或落箱帧差 1 帧约 ±${Math.max(0.5, b.err).toFixed(1)} cm`
       : `起跳帧 ${takeoffIdx} → 最高点 ${b.apex.idx} → 落箱帧 ${landingIdx}<br>` +
         `上升时间 ${(b.tUp * 1000).toFixed(0)} ms @ ${fps()} fps · ` + (b.combined ? '取上升时间法和髋部升高法的平均<br>' : '按上升时间法 h = g·t²/2<br>') +
         (b.subTake && b.apex.src === 'parabola' ? '起跳按脚部速度插值、最高点按抛物线顶点，精确到帧以内' : `起跳帧差 1 帧约 ±${b.err.toFixed(1)} cm`) +
-        '<br><b>填写箱子高度会更准</b>（不受拍摄角度影响）') +
+        '') +
     (boxCm != null && !cc.frontal ? (j && j.box && j.box.onBox === false ? '<br>这一跳落回了地面（没识别到箱子）' : `<br>箱子高度约 ${boxCm.toFixed(0)} cm（估算）`) : '');
   renderBoxCheck(b, cc);
   return true;
