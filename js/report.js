@@ -58,6 +58,9 @@ function analyseJump(j, i) {
       toe_apex_height: ok ? r1(cc.toeCm) : null,
     },
     scale_source: ok ? cc.scaleSrc : null,
+    pixel_review: box ? null : pixelReview(j),
+    timing_inferred: fpsSource==='physics',
+    frame_review: box ? null : frameReview(j,ft),
     one_frame_uncertainty_cm: box ? (bc ? r1(bc.err) : null) : r1((G * ft.t / 4) * Math.max(sampleInterval(j.takeoff),sampleInterval(j.landing-1)) * 100),
   };
   if (box) out.box_jump = { plane_check:planeReview(j,bc), bad_angle: !!bc?.badAngle, box_height_cm_entered: parseFloat($('boxH').value) || null, implied_leg_tuck_cm: bc && bc.tuck != null ? r1(bc.tuck) : null, camera_distance_change: bc && bc.depth != null ? r1(bc.depth, 2) : null,
@@ -92,9 +95,21 @@ function analyseJump(j, i) {
       landing_lowest: absorb ? postureAt(absorb.idx) : null,
     };
   }
+  if(!box && series && !viewInfo?.frontal){
+    const a=postureAt(j.takeoff),b=postureAt(j.landing);
+    const diffs=[];
+    for(const [side,k] of [['left',0],['right',1]]){
+      const clear=i=>[23,25,27].every(n=>(lmAt(i)?.lm[n+k]?.visibility??0)>=.65);
+      if(clear(j.takeoff)&&clear(j.landing)&&Number.isFinite(a?.knee_angle_deg[side])&&Number.isFinite(b?.knee_angle_deg[side]))
+        diffs.push(a.knee_angle_deg[side]-b.knee_angle_deg[side]);
+    }
+    if(diffs.length)out.knee_flexion_change_deg=r1(diffs.reduce((s,d)=>s+d,0)/diffs.length);
+  }
   // problems = this probably isn't a real, complete jump → excluded from the summary
   // warnings = the jump is real but the numbers look physically odd → check frame rate / camera angle
   const problems = [], warnings = [];
+  if(out.pixel_review?.takeoff?.same_pixels||out.pixel_review?.landing?.same_pixels)
+    warnings.push('接触前后画面相同，请检查相邻帧和原视频时间轴');
   if (out.cross_check && !out.cross_check.agrees && Math.abs(out.cross_check.difference_cm) > Math.max(10, 0.3 * (out.jump_height_cm || 0))) {
     // the check methods are much weaker than flight timing (perspective, tucked legs, run-up jumps), so a
     // disagreement lowers confidence and warns, but doesn't throw the jump out
@@ -112,12 +127,18 @@ function analyseJump(j, i) {
   if (!(viewInfo && viewInfo.frontal) && out.phases?.landing_absorption_depth_cm != null && out.phases.landing_absorption_depth_cm < -2) problems.push('落地后髋部反而高于站立高度');
   const ptk = out.phases?.lowest_point_to_takeoff_s;
   if (box && bc && F < 50 && bc.err >= 2) warnings.push(`帧率只有 ${F} fps：跳箱模式下起跳差 1 帧，高度大约差 ${bc.err.toFixed(0)} cm。请用 60 fps 以上拍（最好 120 / 240 fps 慢动作）`);
-  if (ptk != null && ptk < 0.15) warnings.push('从下蹲最低点到起跳不到 0.15 秒，快得不正常，可能帧率不对或起跳帧有误');
+  const test=currentProtocol();
+  if(test.type==='DJ'){
+    out.rebound_confirmed=j.reboundPair===j.takeoff+'/'+j.landing;
+    if(!out.rebound_confirmed)problems.push('请确认本跳为触地后的反弹，排除从台上下落的过程');
+  }
+  if (!['DJ','POGO'].includes(test.type) && ptk != null && ptk < 0.15) warnings.push('从下蹲最低点到起跳不到 0.15 秒，快得不正常，可能帧率不对或起跳帧有误');
   if ((out.jump_height_cm || 0) > 120) problems.push('估算超过 120 cm，请检查帧率和起落帧是否正确');
   else if ((out.jump_height_cm || 0) > 80) warnings.push('跳跃高度超过 80 cm，远超常人水平，请核对帧率和起跳/落地帧');
   const ck = out.posture?.countermovement_lowest?.knee_angle_deg, depth = out.phases?.countermovement_depth_cm;
   if (ck && depth != null && (ck.left + ck.right) / 2 > 160 && depth > 20)
     warnings.push('下蹲时髋部降了很多但膝盖几乎没弯，可能是正面拍摄或帧率不对');
+  if(!box)out.method_review=compareHeights(out);
   out.suspect = problems.length > 0;
   out.problems = problems; out.warnings = warnings;
   out.confidence = jumpConfidence(j, out, angleFree ? bc : null);
@@ -140,6 +161,12 @@ function scoreJump(row) {
   } else if (row.suspect || row.problems?.length) {
     status = 'review';
     reason = row.problems?.[0] || '起落帧需要复核';
+  } else if (row.timing_inferred) {
+    status='review';
+    reason='慢放倍率仅由轨迹推测，请确认拍摄帧率';
+  } else if (row.frame_review?.coarse) {
+    status = 'review';
+    reason = '接触附近采样间隔超过 50 ms，请核对慢动作倍率或使用高帧率原片';
   } else if (row.confidence?.level === '低') {
     status = 'review';
     reason = '可信度低，请核对起落帧和拍摄帧率';
@@ -241,6 +268,7 @@ function buildReport(includeTrajectory = true) {
     reference_plane:isBoxMode()&&plane?{frame:plane.frame,height_cm:plane.cm,corners:plane.corners}:null,
     capture_review: captureReview ? { ...captureReview, advice:captureHints(captureReview,F,isBoxMode(),!!fpsSource,mediaClock?.fallback) } : null,
     subject: { height_cm: stature > 0 ? stature : null },
+    protocol: currentProtocol(),
     mode: isBoxMode() ? 'box_jump' : 'vertical_jump',
     method_notes: isBoxMode() ? 'Box jump mode: take-off from the floor, landing on a raised box, so flight time is not used. Jump height h = g·t_up²/2, t_up = time from toe-off to the whole-body CoM apex (hip fallback); checked against the hip rise (take-off frame → highest hip point) times the scale. Pose: MediaPipe Pose Landmarker. Joint angles are 2D, from the camera view.' : 'Jump height h = g·t²/8 from flight time. Takeoff mark = last frame on the ground, landing mark = first frame back on the ground. Pose: MediaPipe Pose Landmarker. Joint angles are 2D, from the camera view.',
     summary: summarizeJumps(res),
@@ -265,7 +293,7 @@ function buildReport(includeTrajectory = true) {
 function aiPrompt() {
   const rep = buildReport(false);
   const box = isBoxMode();
-  return `请你作为专业的体能教练和运动生物力学专家，评价下面这份${box ? '跳箱（从地面起跳、落到跳箱上）' : '垂直纵跳（原地反向纵跳）'}视频测试结果。
+  return `请你作为专业的体能教练和运动生物力学专家，评价下面这份${protocolLabel(rep.protocol)}视频测试结果。专项由用户选择，请仅与同一动作、起跳脚、摆臂要求及测量定义的成绩对比。
 
 受试者信息（请补充）：性别：___　年龄：___　体重：___ kg　运动项目 / 训练水平：___
 

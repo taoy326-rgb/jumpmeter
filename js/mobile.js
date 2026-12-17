@@ -20,10 +20,11 @@
   const nav=document.createElement('nav');nav.id='mobileNav';nav.setAttribute('aria-label','主导航');body.append(nav);
   nav.innerHTML=Object.entries(tabs).map(([k,v])=>`<button data-page="${k}"><span>${icon(k)}</span>${v}</button>`).join('');
   el.innerHTML=`
-    <div class="mBar"><button data-page="home">${icon('jump')}JumpMeter</button><span><i></i>本机分析</span></div>
+    <div class="mBar"><button data-page="home">${icon('jump')}JumpMeter</button><button class="athleteSwitch" data-roster>游客 ▾</button></div>
     <section id="mDashboard">
-      <div class="mModes"><button data-mode="vertical_jump">原地纵跳</button><button data-mode="box_jump">跳箱</button></div>
-      <div id="mSummary"></div>
+      <div class="mModes"><button data-mode="vertical_jump">纵跳</button><button data-mode="box_jump">跳箱</button></div>
+      <label class="protocolFilter" hidden>专项筛选<select id="mProtocol"></select></label>
+      <div id="mSummary"></div><div id="mAnalytics"></div>
       <div id="mActions">
         <button data-action="pick">${icon('album')}相册导入</button>
         <button data-action="camera">${icon('camera')}拍摄视频</button>
@@ -37,37 +38,17 @@
     </section>
     <section id="mProfile">
       <h2>我的</h2>
-      <form id="mForm" class="mBlock">
-        <h3>训练设置</h3>
-        <label>身高（cm）<input id="mStature" type="number" inputmode="decimal" min="80" max="250" step=".1" placeholder="选填"></label>
-        <label>原地纵跳目标（cm）<input id="mGoal" type="number" inputmode="decimal" min="1" max="200" step=".1" placeholder="选填"></label>
-        <p>目标只与已计入的原地纵跳成绩比较。身高用于动作核查。</p>
-        <button class="mPrimary">保存设置</button><p role="status" id="mSaved"></p>
-      </form>
+      <section class="mBlock"><h3 id="myName">游客</h3><p id="myDetails"></p><button class="mPrimary" data-roster>运动员档案与切换</button><button data-insights>专项目标与训练趋势 →</button></section>
       <section class="mBlock"><h3>本机数据</h3><p>训练记录保存在当前浏览器，包含缩略图，不保存整段视频。换设备、地址或浏览器前请备份。</p>
         <button data-page="records">记录与备份 →</button></section>
-      <section class="mBlock"><h3>JumpMeter 17.4</h3>
+      <section class="mBlock"><h3>JumpMeter 18.1.4</h3>
         <p id="mOffline">联网打开 HTTPS 站点后，可从浏览器菜单添加到主屏幕。自动识别和转码可能需要联网。</p>
         <button id="mDesktop">切到电脑版</button></section>
     </section>
     <p id="mNotice" role="status"></p>`;
   const read=k=>{try{return localStorage.getItem(k)}catch{return null}};
   const save=(k,v)=>{try{localStorage.setItem(k,v);return true}catch{return false}};
-  function field(id,key){
-    $(id).value=read(key)||'';
-    if(!$(id).checkValidity())$(id).value='';
-    return $(id).value;
-  }
-  let goal=Number(field('mGoal','jm-goal')),enabled=false,page='home',mode=isBoxMode()?'box_jump':'vertical_jump',pending=null;
-  field('mStature','jm-stature');
-  $('mForm').onsubmit=e=>{
-    e.preventDefault();
-    const ok=save('jm-goal',$('mGoal').value)&&save('jm-stature',$('mStature').value);
-    goal=Number($('mGoal').value);
-    if($('stature').value!==$('mStature').value){$('stature').value=$('mStature').value;if(currentFile)compute();}
-    $('mSaved').textContent=ok?'设置已保存':'浏览器未允许保存，仅本次有效。';
-  };
-  $('mForm').oninput=()=>$('mSaved').textContent='';
+  let enabled=false,page='home',mode=isBoxMode()?'box_jump':'vertical_jump',pending=null;
   const motion=`<svg class="mFlight" aria-hidden="true" viewBox="0 0 200 245" fill="none">
     <defs><pattern id="mGrid" width="26" height="26" patternUnits="userSpaceOnUse"><path d="M26 0H0V26" stroke="#dafa75" stroke-opacity=".16"/></pattern></defs>
     <path d="M0 0H200V245H0z" fill="url(#mGrid)"/>
@@ -79,23 +60,27 @@
   const cm=v=>v==null?'—':v.toFixed(1);
   function refresh(){
     if(!enabled||!['home','data'].includes(page))return;
-    const records=histCache.filter(r=>historyModeOf(r)===mode);
-    const good=records.filter(r=>Number.isFinite(r.summary?.best_jump_cm));
+    const {rows:records,p,mean}=groupRecords(histCache.filter(r=>historyModeOf(r)===mode),$('mProtocol'),protocolKey(currentProtocol()));
+    const good=p?records.filter(r=>Number.isFinite(r.summary?.best_jump_cm)):[];
     const best=good.reduce((a,r)=>Math.max(a,r.summary.best_jump_cm),0)||null;
     const count=records.reduce((a,r)=>a+(r.summary?.jumps_included||0),0);
-    const target=mode==='vertical_jump'?goal:0;
+    const target=roster.goal(p||currentProtocol());
     const name=historyNames[mode];
     el.querySelectorAll('[data-mode]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.mode===mode)));
-    const metrics=`<div class="mMetrics">${[['测试次数',records.length],['有效跳次',count],['最近有效',cm(good[0]?.summary.best_jump_cm)]].map(([k,v])=>`<div><small>${k}</small><strong>${v}${k==='最近有效'&&good.length?'<small> cm</small>':''}</strong></div>`).join('')}</div>`;
+    const last30=good.filter(r=>Date.parse(r.created_at)>=Date.now()-30*86400000).flatMap(r=>r.jumps.filter(j=>j.eligible).map(j=>j.jump_height_cm));
+    const recentAvg=last30.length?last30.reduce((s,n)=>s+n,0)/last30.length:null;
+    const metrics=`<div class="mMetrics">${[['测试次数',records.length],['有效跳次',count],['平均高度',cm(p?mean:null)]].map(([k,v])=>`<div><small>${k}</small><strong>${v}${k==='平均高度'&&good.length?'<small> cm</small>':''}</strong></div>`).join('')}</div>`;
     const targetText=target?(best>=target?'已达到目标':best?'距目标 '+cm(target-best)+' cm':'目标 '+cm(target)+' cm'):'设置纵跳目标';
     $('mSummary').innerHTML=`<section class="mHero">${motion}<div class="mHeroText">
-      <small>${name}　/　${best?'个人最佳':'开始训练'}</small>
-      ${best?`<h2>${cm(best)}<em> cm</em></h2>`:`<h2>${records.length?'等待有效<br>成绩':'测一测<br>你的弹跳'}</h2>`}
-      ${mode==='vertical_jump'?`<button data-page="me">${targetText} ↗</button>`:'<p>侧面拍摄，箱面入镜</p>'}
+      <small>${name}　/　${best?'专项最佳':records.length&&!p?'未分类':'开始训练'}</small>
+      ${best?`<h2>${cm(best)}<em> cm</em></h2>`:`<h2>${records.length&&!p?'仅供回看':records.length?'等待有效<br>成绩':'测一测<br>你的弹跳'}</h2>`}
+      ${p||!records.length?`<button data-insights>${targetText} ↗</button>`:'<p>仅同专项比较</p>'}
       ${target&&best?`<progress aria-label="目标完成度" max="${target}" value="${Math.min(target,best)}"></progress>`:''}
-      </div></section>${metrics}`;
+      </div></section>${metrics}${good.length?`<p class="note">最近最佳 ${cm(good[0].summary.best_jump_cm)} cm　·　近 30 天均值 ${cm(recentAvg)} cm</p>`:''}`;
     $('mResume').hidden=!currentFile;
-    const trend=page==='data'?`<div class="mBlock">${histTrendSVG(records)||'<h3>最佳成绩趋势</h3><p>同一动作有两次有效测试后显示趋势。</p>'}<p>仅统计已计入的成绩。参考值单独保留。</p></div>`:'';
+    $('mAnalytics').hidden=page!=='data';
+    if(page==='data')roster.chart($('mAnalytics'),p,records);
+    const trend=page==='home'&&p&&good.length>=2?histTrendSVG(good.slice(0,6)):'';
     const list=records.slice(0,page==='home'?3:20).map(r=>{
       const ref=r.jumps.find(j=>j.reference_height_cm!=null);
       const value=r.summary.best_jump_cm;
@@ -114,7 +99,7 @@
     if(next==='measure'&&currentFile&&!$('chartPanel').open)$('timelineInfo').textContent='展开查看时间轴';
     nav.querySelectorAll('button').forEach(b=>b.setAttribute('aria-current',b.dataset.page===next?'page':'false'));
     if(next==='records'){
-      openHistory(true);historyFilter=mode;renderHistory();
+      openHistory(true,mode,$('mProtocol').value);
     }else{
       if(!$('historyPanel').hidden)openHistory(false);
       if(next!=='measure')flushHistorySave();
@@ -137,7 +122,7 @@
     }
     enabled=on;body.classList.toggle('mobileUI',on);
     if(on){
-      if(!currentFile&&$('mStature').value&&!$('stature').value)$('stature').value=$('mStature').value;
+
       $('chartPanel').open=false;
       $('timelineInfo').textContent=currentFile?'展开查看时间轴':'等待载入视频';
       go(currentFile?'measure':'home');
@@ -186,7 +171,7 @@
   }
   function sync(rows){
     if(!enabled)return;
-    if(page==='measure')mode=isBoxMode()?'box_jump':'vertical_jump';
+    if(page==='measure'){mode=isBoxMode()?'box_jump':'vertical_jump';$('mProtocol').value=protocolKey(currentProtocol());}
     const r=rows[sel],v=r?.jump_height_cm??r?.reference_height_cm;
     $('mScore').hidden=v==null;
     $('mScore').className=r?.eligible?'':'mWarn';
@@ -194,7 +179,8 @@
   }
   $('mDesktop').onclick=()=>{save('jm-layout','desktop');layout(false);};
   $('useMobile').onclick=()=>{save('jm-layout','mobile');layout(true);sync(jumps.map(analyseJump));};
-  window.mobileUI={loaded,refresh,sync,go,
+  $('mProtocol').onchange=refresh;
+  window.mobileUI={loaded,refresh,sync,go,chooseGroup(key){$('mProtocol').value=key;},
     record(f,run){pending=f;autoFile=run?f:null;loadFile(f);},
     ready(f){if(enabled&&page==='measure'&&f===autoFile){autoFile=null;$('auto').click();}},
     finished(){if(enabled&&page==='measure'&&jumps.length)$('result').scrollIntoView({block:'start'});}

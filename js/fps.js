@@ -90,22 +90,26 @@ async function playbackFrameRate() {
   return { fps: snapFps(1 / d[0], 0.03) };   // timestamps here are only ms-precise, so snap more loosely     // smallest gap = one source frame (playback may skip frames, never adds)
 }
 let fpsSource = null, fpsRequest = 0;
-function showFps(text) { const el = $('fpsStatus'); if (el) el.innerHTML = text; }
+function showFps(text) { $('confirmFps').hidden = fpsSource !== 'physics'; const el = $('fpsStatus'); if (el) el.innerHTML = text; }
 function refreshTiming() {
   // Reject stale sub-frame times on a rate change. Retain any deliberate frame
   // overrides as manual marks if the automatic pass cannot reproduce them.
   if (series?.length && jumps.some(j => j.auto)) {
     const manual = jumps.filter(j => !j.auto || j.auto.takeoff !== j.takeoff || j.auto.landing !== j.landing);
     const target = jumps[sel]?.takeoff;
+    const prior = jumps.map(({takeoff,landing})=>({takeoff,landing}));
     jumps = []; sel = -1; takeoffIdx = landingIdx = null;
     detectFlight();
-    for (const j of manual) {
+    if(!jumps.length){
+      jumps=prior;
+      $('autoNote').textContent='新计时下未能重新识别，已保留原帧号作为手动标记，请复核。';
+    } else for (const j of manual) {
       const i = jumps.findIndex(a => a.auto && Math.abs(a.takeoff - (j.auto?.takeoff ?? j.takeoff)) <= 2);
       if (i >= 0 && j.auto) Object.assign(jumps[i], {takeoff:j.takeoff, landing:j.landing});
       else jumps.push({takeoff:j.takeoff,landing:j.landing});
     }
     const idx = jumps.findIndex(j => j.takeoff === target);
-    if (idx >= 0 || (jumps.length && sel < 0)) selectJump(Math.max(0,idx));
+    if(jumps.length)selectJump(idx>=0?idx:Math.max(0,sel));
   }
   compute(); drawTimeline(); render(); paintCapture();
 }
@@ -118,6 +122,7 @@ async function autoDetectFps(file) {
   if (!active()) return;
   if (!r) { try { r = await playbackFrameRate(); src = '播放时测得'; } catch {} }
   if (!active()) return;
+  resetSegmentUI();
   installClock(r,video.duration);
   if (mediaClock) {
     $('fps').value = r.fps; fpsSource = src;
@@ -132,7 +137,10 @@ async function autoDetectFps(file) {
   refreshTiming();
 }
 $('estFps').onclick = () => { if (currentFile) autoDetectFps(currentFile); };
+$('confirmFps').onclick = setCaptureRate;
 function setCaptureRate() {
+  if(runningJob||transcoding)return;
+  resetSegmentUI();
   const f = Number($('fps').value);
   if (!(f >= 1 && f <= 1000)) {
     $('fps').value = mediaClock?.rate || 30;
@@ -142,6 +150,30 @@ function setCaptureRate() {
   showFps(`手动拍摄帧率 <b>${fps()} fps</b> · 播放 ${+playbackFps().toFixed(3)} fps`);
   refreshTiming();
 }
+function resetSegmentUI(){
+  slowSegment=null;
+  for(const id of ['slowFrom','slowTo','slowBy'])$(id).value='';
+  $('slowStatus').textContent='';
+}
+$('applySlow').onclick=()=>{
+  if(runningJob||transcoding)return;
+  const note=$('slowStatus');
+  if(!mediaClock){note.textContent='请先载入有帧率信息的视频。';return;}
+  const args=['slowFrom','slowTo','slowBy'].map(id=>$(id).valueAsNumber);
+  if(!setSlowSegment(...args)){
+    note.textContent='未更改计时。帧范围为 0 至 '+totalFrames()+'，结束帧需大于开始帧，倍率需大于 1 且不超过 32。';return;
+  }
+  fpsRequest++;pauseReview();fpsSource='segment';$('fps').value=mediaClock.rate;
+  const {from,to,factor}=slowSegment;
+  note.textContent='已按文件时间还原慢放段，其余部分保持原速。';
+  showFps('第 '+from+' 至 '+(to-1)+' 帧按 '+factor+' 倍慢放还原 · 播放 '+r1(mediaClock.rate,3)+' fps');
+  refreshTiming();
+};
+$('resetSlow').onclick=()=>{
+  if(!mediaClock||runningJob||transcoding)return;
+  resetSegmentUI();fpsRequest++;pauseReview();fpsSource='manual';$('fps').value=mediaClock.rate;
+  showFps('按文件时间计时 · '+r1(mediaClock.rate,3)+' fps');refreshTiming();
+};
 $('fps').addEventListener('change', setCaptureRate);
 $('stature').addEventListener('input', () => compute());
 

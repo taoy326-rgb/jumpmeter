@@ -29,7 +29,7 @@ function startJob(type) {
   cancelStep();
   if(drawingPlane)stopPicking();
   const controller = new AbortController();
-  const ids = ['file','modeCmj','boxMode','boxH','auto','fps','estFps','stature','replaceClip','setupToggle',
+  const ids = ['file','modeCmj','testType','reboundCheck','testLeg','testStart','testArms','boxMode','boxH','auto','fps','estFps','confirmFps','applySlow','resetSlow','stature','replaceClip','setupToggle',
     'play','markTakeoff','markLanding','addJump','delJump','prev','prev10','next','next10','checkFrame','resetAuto'];
   const saved = ids.map(id=>[$(id),$(id).disabled]);
   runningJob = {controller,type,saved};
