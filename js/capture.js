@@ -26,6 +26,7 @@ function reviewPose(frames,source) {
   paintCapture();
 }
 function startJob(type) {
+  cancelStep();
   if(drawingPlane)stopPicking();
   const controller = new AbortController();
   const ids = ['file','modeCmj','boxMode','boxH','auto','fps','estFps','stature','replaceClip','setupToggle',

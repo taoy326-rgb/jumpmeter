@@ -217,5 +217,5 @@ video.addEventListener('loadedmetadata', async () => {
   if (autoRunAfterLoad) { autoRunAfterLoad = false; if (isTranscoded) $('auto').click(); }
 });
 video.addEventListener('seeked', () => render());
-video.addEventListener('timeupdate', () => render());
+video.addEventListener('timeupdate', () => { if (video.paused && !video.seeking) render(); });
 
