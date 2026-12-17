@@ -447,3 +447,11 @@ body.box-mode .box-only { display:flex; }
 .boxh-row label { font-size:12px; color:var(--dim); }
 .boxh-row .in { max-width:140px; }
 .boxh-row input { font-size:20px; }
+.hero #height.unscored {
+  margin:14px 0 6px; font-size:clamp(24px,2vw,32px); letter-spacing:0;
+  font-weight:600; line-height:1.35; color:var(--warn);
+}
+.hero #height.unscored + #detail { line-height:1.75; color:var(--muted); }
+.hero #height.unscored + #detail b { color:var(--ink); }
+.hist-jumps small { color:var(--warn); }
+
