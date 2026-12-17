@@ -9,21 +9,22 @@ const G = 9.80665;
 let takeoffIdx = null, landingIdx = null;
 let jumps = [], sel = -1;   // all detected / added jumps: [{takeoff, landing}], sel = index being viewed
 let series = null;        // [{idx, foot, hip, lm}] from pose analysis
-const APP_VERSION = '2026-12-12j（跳箱：检测拍摄角度）';
+const APP_VERSION = '17.4（独立移动界面）';
+const BOX_SCALE_LIMIT = 1.25; // ratio of projected leg lengths, not a calibrated distance
 console.info('[JumpMeter] version', APP_VERSION);
 let landmarker = null, landmarkerUsed = false, tsBase = 0, autoRunAfterLoad = false;   // VIDEO mode needs strictly increasing timestamps
 
 // 跳箱模式: the jumper lands on a raised box, so flight time (which assumes landing at take-off height) can't be used.
-// Height = rise of the hips from take-off to the apex instead (see boxCalc() in controls.js). Remembered in this browser.
+// Ascending time to the centre of mass apex, with hip fallback. See boxCalc().
 const isBoxMode = () => !!($('boxMode') && $('boxMode').checked);
 const fps = () => Math.max(1, parseFloat($('fps').value) || 30);
-const totalFrames = () => Math.floor((video.duration || 0) * fps());
-const curIdx = () => Math.min(totalFrames() - 1, Math.floor(video.currentTime * fps() + 1e-6));
+const totalFrames = () => mediaClock?.frames ?? Math.round((video.duration || 0) * playbackFps());
+const curIdx = () => Math.max(0, Math.min(totalFrames() - 1, Math.floor(mediaIndexAt(video.currentTime) + 1e-6)));
 
 function seekTo(idx) {
   idx = Math.max(0, Math.min(totalFrames() - 1, idx));
   return new Promise(res => {
-    const t = (idx + 0.5) / fps();             // middle of the frame avoids boundary ambiguity
+    const t = mediaTimeAt(idx + 0.5);             // middle of the frame avoids boundary ambiguity
     if (Math.abs(video.currentTime - t) < 1e-4) return res();
     video.addEventListener('seeked', () => res(), { once: true });
     video.currentTime = t;
@@ -50,11 +51,25 @@ function useDataUrl(f) {
   r.readAsDataURL(f);
 }
 function loadFile(f, transcoded = false) {
-  if (!f || transcoding) return;
-  if (!transcoded) { histId = null; histThumb = null; }
-  currentFile = f; isTranscoded = transcoded;
+  if (!f || transcoding || runningJob) return;
   const isVideo = (f.type || '').startsWith('video/') || /\.(mp4|mov|m4v|webm|mkv|avi|3gp)$/i.test(f.name || '');
   if (!isVideo) { flashDrop(`「${f.name || '剪贴板内容'}」不是视频文件`, true); return; }
+  flushHistorySave();
+  if (!transcoded) { histId = null; histThumb = null; }
+  currentFile = f; isTranscoded = transcoded;
+
+  resetLens();clearPlane();$('planePanel').open=false;
+  inspectionPin=null; $('footPanel').open=false;
+  $('footLens').getContext('2d').clearRect(0,0,800,400);
+  $('lensInfo').textContent='点击视频可固定位置';
+  resetCapture(); viewInfo = null;
+  $('reviewRate').value='1'; $('seekNumber').value='';
+  $('focusJump').checked=true;
+  mediaClock = null; fpsSource = null; fpsRequest++;
+  $('fps').value = 30;
+  showFps('正在读取视频时间信息…');
+  $('auto').disabled = $('estFps').disabled = $('zoomVid').disabled = true;
+  setSetup(false);
   setVideoSource(f);
   clearTimeout(flashTimer); $('fileName').style.color = '';
   $('fileName').textContent = f.name || '粘贴的视频';
@@ -62,6 +77,7 @@ function loadFile(f, transcoded = false) {
   takeoffIdx = landingIdx = null; series = null; scanDebug = null; jumps = []; sel = -1; renderJumps();
   if (!transcoded) rangeSel = null;
   $('autoNote').textContent = ''; $('fpsNote').textContent = '';
+  if(!transcoded) window.mobileUI?.loaded();
   compute();
 }
 const fileNameDefault = $('fileName').innerHTML;
@@ -108,12 +124,11 @@ function sizeStage() {
     return;
   }
   const ratio = video.videoWidth / video.videoHeight;
-  // portrait / square video: video on the left, foot-height curve beside it instead of wide black bars
   const portrait = ratio < 0.95;
   $('cardVideo').classList.toggle('portrait', portrait);
   const body = $('vidBody');
-  const availW = portrait ? Math.round(body.clientWidth * (vidZoom ? 0.62 : 0.42)) : body.clientWidth;
-  const maxH = Math.max(360, Math.round(window.innerHeight * (vidZoom ? 0.92 : 0.66)));
+  const availW = body.clientWidth;
+  const maxH = Math.max(270, Math.round(window.innerHeight * (vidZoom ? 0.78 : portrait ? 0.57 : 0.55)));
   let w = availW, h = w / ratio;
   if (h > maxH) { h = maxH; w = h * ratio; }
   Object.assign(st.style, { width: Math.round(w) + 'px', height: Math.round(h) + 'px', aspectRatio: 'auto',
@@ -123,7 +138,7 @@ function sizeStage() {
 window.addEventListener('resize', sizeStage);
 let vidZoom = false;
 $('zoomVid').onclick = () => {
-  vidZoom = !vidZoom; $('zoomVid').textContent = vidZoom ? '适应窗口' : '放大视频';
+  vidZoom = !vidZoom; document.body.classList.toggle('zoomed', vidZoom); $('zoomVid').textContent = vidZoom ? '适应窗口' : '放大视频';
   sizeStage(); if (typeof render === 'function') render();
 };
 function videoProblem(msg, reason) {

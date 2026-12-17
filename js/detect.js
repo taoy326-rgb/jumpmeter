@@ -61,6 +61,11 @@ var viewInfo = null;     // { signal: 'hip' | 'foot', hipFrac, frontal } of the 
 
 function detectFlight() {
   const F = fps(), box = isBoxMode();
+  // Foot refinement uses nominal frame units for its calibrated 10/20 ms offsets.
+  // On irregular clips convert each sample to elapsed time in those units.
+  const irregular = variableTiming();
+  const tick = idx => irregular ? motionTime(idx) * F : idx;
+  const fromTick = t => irregular ? motionIndex(t/F) : t;
   // feet are required; hips are optional (camera on the floor often cuts the upper body off)
   // feet must be clearly seen and inside the picture (DJI test: walking up to the camera with the feet cut off
   // gave visibility ≈ 0.3 and ankle x < 0, and produced a fake "jump")
@@ -96,7 +101,7 @@ function detectFlight() {
   viewInfo = { signal, hipFrac: +hipFrac.toFixed(2), frontal: spread > 0.3 };
 
   // ---- the signal that follows a free-flight parabola: hips if visible, else the lowest foot point
-  const S = pts.map(p => ({ idx: p.idx, t: p.idx / F, y: signal === 'hip' ? (hipOK(p) ? p.hip : null) : p.foot }));
+  const S = pts.map(p => ({ idx: p.idx, t: motionTime(p.idx), y: signal === 'hip' ? (hipOK(p) ? p.hip : null) : p.foot }));
   // seeds
   let isSeed;
   if (signal === 'hip') {
@@ -213,7 +218,7 @@ function detectFlight() {
           if (P[k].foot >= top) seg.push(k);
         }
         if (seg.length < 2) return null;
-        const xs = seg.map(k => P[k].idx), ys = seg.map(k => P[k].foot), mx = xs.reduce((a, b) => a + b) / xs.length,
+        const xs = seg.map(k => tick(P[k].idx)), ys = seg.map(k => P[k].foot), mx = xs.reduce((a, b) => a + b) / xs.length,
               my = ys.reduce((a, b) => a + b) / ys.length;
         const sl = xs.reduce((a, x, i) => a + (x - mx) * (ys[i] - my), 0) / xs.reduce((a, x) => a + (x - mx) ** 2, 0);
         return { edge: seg[seg.length - 1], speed: Math.abs(sl) };
@@ -229,7 +234,7 @@ function detectFlight() {
         let sum = 0, c = 0;
         for (let j = k - w; j <= k + w; j += w) {
           if (j - w < 0 || j + w >= P.length) continue;
-          const dt = P[j + w].idx - P[j - w].idx; if (dt > 4 * w) continue;
+          const dt = tick(P[j + w].idx) - tick(P[j - w].idx); if (!(dt > 0) || dt > 4 * w) continue;
           sum += (P[j + w].foot - P[j - w].foot) / dt; c++;
         }
         return c ? sum / c : NaN;                                   // + = moving down, per frame
@@ -238,32 +243,44 @@ function detectFlight() {
       if (sT && thT > 0) {
         let k = sT.edge; while (k > 0 && P[k].idx > lo && -vel(k) >= thT) k--;
         const a = -vel(k), b = -vel(k + 1);
-        if (P[k].idx > lo && a < thT && b > a) { tTake = P[k].idx + (thT - a) / (b - a) * (P[k + 1].idx - P[k].idx) + rampT; vTake = Math.floor(tTake); }
+        if (P[k].idx > lo && a < thT && b > a) { tTake = fromTick(tick(P[k].idx) + (thT - a) / (b - a) * (tick(P[k+1].idx) - tick(P[k].idx)) + rampT); vTake = Math.floor(tTake); }
       }
       if (sL && thL > 0) {
         let q = sL.edge; while (q < P.length - 1 && P[q].idx < hi && vel(q) >= thL) q++;
         const a = vel(q - 1), b = vel(q);
-        if (P[q].idx < hi && b < thL && a > b) vLand = Math.ceil(P[q - 1].idx + (a - thL) / (a - b) * (P[q].idx - P[q - 1].idx) - rampF);
+        if (P[q].idx < hi && b < thL && a > b) vLand = Math.ceil(fromTick(tick(P[q-1].idx) + (a - thL) / (a - b) * (tick(P[q].idx) - tick(P[q-1].idx)) - rampF));
       }
       // landing is an impact: the foot's downward speed collapses within one frame. Snap to the frame with the
       // sharpest deceleration (most negative 2nd difference) next to the speed estimate. On rear views the foot
       // keeps sliding down in the image after contact (it comes toward the camera), which made the plain speed
       // threshold call contact late (DJI jump 3: 1522 instead of 1520).
       if (vLand != null) {
+        const d2at = k => {
+          if (k-w < 0 || k+w >= P.length) return null;
+          const l = P[k-w], mid = P[k], r = P[k+w];
+          if (!irregular) return r.foot - 2*mid.foot + l.foot;
+          const a = tick(mid.idx)-tick(l.idx), b = tick(r.idx)-tick(mid.idx);
+          return 2*((r.foot-mid.foot)/b - (mid.foot-l.foot)/a)/(a+b);
+        };
         const iL = P.findIndex(p => p.idx >= vLand);
         let best = Infinity, bk = null, bi = -1;
         for (let k = iL - 2 * w; iL >= 0 && k <= iL + w; k++) {
           if (k - w < 0 || k + w >= P.length || P[k + w].idx - P[k - w].idx > 4 * w) continue;
-          const d2 = P[k + w].foot - 2 * P[k].foot + P[k - w].foot;
+          const d2 = d2at(k);
           if (d2 < best) { best = d2; bk = P[k].idx; bi = k; }
         }
         if (bk != null && best < 0) {
           vLand = bk;
           // sub-frame: vertex of the deceleration peak; contact lies between frame L−1 and L (centre L − 0.5)
-          const d2at = k => (k - w >= 0 && k + w < P.length) ? P[k + w].foot - 2 * P[k].foot + P[k - w].foot : null;
           const dm = d2at(bi - 1), dp = d2at(bi + 1), den = dm != null && dp != null ? dm - 2 * best + dp : 0;
           const off = den > 0 ? Math.max(-0.5, Math.min(0.5, 0.5 * (dm - dp) / den)) : 0;
           tLand = bk - 0.5 + off;
+          if (irregular && dm != null && dp != null) {
+            const a = tick(bk)-tick(P[bi-1].idx), b = tick(P[bi+1].idx)-tick(bk);
+            const left = (dm-best)/a, right = (dp-best)/b;
+            const offset = left+right > 0 ? (b*left-a*right)/(2*(left+right)) : 0;
+            tLand = Math.max(bk-1,Math.min(bk,fromTick(tick(bk-0.5)+offset)));
+          }
         }
       }
       return { vTake, vLand, tTake, tLand };
@@ -291,7 +308,7 @@ function detectFlight() {
       const fT = median(pts.filter((p, k) => k <= kT && p.idx >= pts[kT].idx - 0.2 * F && onFloor(k)).map(p => p.foot));
       const a1 = pts[kT + 1], a2 = pts[kT + 2], dv = a1.foot - a2.foot;
       if (fT != null && dv > 0) {
-        tTake = Math.max(pts[kT].idx, Math.min(a1.idx, a1.idx - (fT - a1.foot) / dv));
+        tTake = Math.max(pts[kT].idx, Math.min(a1.idx, fromTick(tick(a1.idx) - (fT - a1.foot) / dv * (tick(a2.idx)-tick(a1.idx)))));
         vTake = pts[kT].idx;
       }
     }
@@ -306,7 +323,7 @@ function detectFlight() {
     {
       if (vTake != null && (vLand ?? footLand ?? Infinity) > vTake + 2) footTake = vTake;
       if (vLand != null && vLand > (vTake ?? footTake ?? -Infinity) + 2) footLand = vLand;
-      if (vTake != null && vLand != null && tTake != null && tLand != null && tLand > tTake) footFlightT = (tLand - tTake) / F;
+      if (vTake != null && vLand != null && tTake != null && tLand != null && tLand > tTake) footFlightT = timeSpan(tTake,tLand);
     }
     // sub-frame contact times from the parabola: hip mode → hip reaches floor − (hip-to-toe length in the air);
     // foot mode → the foot parabola itself reaches the floor
@@ -317,44 +334,45 @@ function detectFlight() {
       const flightLeg = air.length >= 3 ? median(air.map(p => p.foot - p.hip)) : null;
       if (flightLeg > 0) yC = floorApex - flightLeg;
     } else yC = floorApex;
-    let takeoff = footTake, landing = footLand, flightT = null, timing = 'frames';
+    let takeoff = footTake, landing = footLand, flightT = null, timing = 'frames', contactStart = null;
     if (yC != null) {
       const { a: A, b: B, c: C, t0: T0c } = g.fit, disc = B * B - 4 * A * (C - yC);
       if (disc > 0) {
         const r = Math.sqrt(disc), tA = T0c + (-B - r) / (2 * A), tB = T0c + (-B + r) / (2 * A);
-        const fT = Math.floor(tA * F + 1e-9), fL = Math.ceil(tB * F - 1e-9);
+        const fT = Math.floor(motionIndex(tA) + 1e-9), fL = Math.ceil(motionIndex(tB) - 1e-9);
         // trust the sub-frame times only if they agree with what the feet show (±max(2 frames, 0.04 s)). Not used
         // on its own: the hip-to-toe length changes between push-off and flight (video 2: 41 frames vs 28 real)
         const tolF = Math.max(2, Math.round(0.04 * F));
         if (footTake != null && footLand != null && Math.abs(fT - footTake) <= tolF && Math.abs(fL - footLand) <= tolF && tB > tA) {
-          takeoff = fT; landing = fL; flightT = tB - tA; timing = 'parabola';
+          takeoff = fT; landing = fL; flightT = tB - tA; contactStart=tA; timing = 'parabola';
         }
       }
     }
     if (box) { flightT = null; timing = tTake != null && takeoff === footTake ? 'foot' : 'frames'; }
-    else if (flightT == null && footFlightT > 0 && takeoff === footTake && landing === footLand) { flightT = footFlightT; timing = 'foot'; }
+    else if (flightT == null && footFlightT > 0 && takeoff === footTake && landing === footLand) { flightT = footFlightT; contactStart=motionTime(tTake); timing = 'foot'; }
     if (takeoff == null || landing == null) { rejected++; return; }   // a contact we couldn't time at all
     const toeLift = apexLift;
     const prevJ = found[found.length - 1];
     if (prevJ && takeoff < prevJ.landing) return;
     // a real flight is < 1 s (1 s ≈ 1.2 m) and the feet are tracked through most of it
     const seen = pts.filter(p => p.idx > takeoff && p.idx < landing).length;
-    if ((landing - takeoff) / F > 1.0 || seen < 0.6 * (landing - takeoff - 1)) { rejected++; return; }
+    if (timeSpan(takeoff,landing) > 1.0 || seen < 0.6 * (landing - takeoff - 1)) { rejected++; return; }
     const nFit = g.i1 - g.i0 + 1;
     // apex = vertex of the free-flight parabola (sub-frame). With sub-frame contact times the midpoint of the
     // flight is the same moment by symmetry; keep the vertex unless it falls outside the flight.
     let apexT = g.fit.a > 0 ? g.fit.t0 - g.fit.b / (2 * g.fit.a) : null;
-    if (!(apexT > (takeoff + 0.5) / F && apexT < (landing - 0.5) / F)) apexT = null;
+    if (!(apexT > motionTime(takeoff+0.5) && apexT < motionTime(landing-0.5))) apexT = null;
     const bx = box ? { tTake: timing === 'foot' ? tTake : null, boxLift: boxTop != null ? floorApex - boxTop : 0, onBox: boxTop != null } : null;
-    found.push({ takeoff, landing, scale, toeLift, flightT, timing, apexT, auto: { takeoff, landing }, method: 'parabola', signal, box: bx,
-                 fit: { frames: nFit, resid_rel: g.fit.sigma / leg, leg_m: legM, sub_frame: timing === 'parabola' || (box && timing === 'foot'), timing, loose_foot: looseSide,
+    found.push({ takeoff, landing, contactStart, scale, toeLift, flightT, timing, apexT, auto: { takeoff, landing }, method: 'parabola', signal, box: bx,
+                 fit: { frames: nFit, resid_rel: g.fit.sigma / leg, leg_m: legM, sub_frame: timing === 'parabola' || timing === 'foot', timing, loose_foot: looseSide,
                         contact_gap_frames: [footTake != null ? footTake - takeoff : null, footLand != null ? footLand - landing : null] } });
   });
   // slowed-down export: the body falls k² times too slowly → recover k, fix the frame rate, analyse again
-  if (!found.length && slowLegs.length && !detectFlight.retried) {
+  if (!found.length && slowLegs.length && !detectFlight.retried && fpsSource !== 'manual') {
     const k = Math.pow(2, Math.round(Math.log2(Math.sqrt(median(slowLegs) / 0.9))));
     if (k >= 2 && k <= 32) {
       const nominal = fps(), real = snapFps(nominal * k);
+      if (!mediaClock) installClock({fps:nominal}, video.duration);
       $('fps').value = real; fpsSource = 'physics';
       showFps(`帧率 <b>${real} fps</b> · 这是慢动作导出的视频（文件标的是 ${nominal} fps，动作被放慢了约 ${k} 倍），已按重力规律自动修正`);
       detectFlight.retried = true;
@@ -368,16 +386,15 @@ function detectFlight() {
     return;
   }
   jumps = found;
-  // open the highest jump that isn't suspect
-  const hs = jumps.map(jumpHeight);
-  const sus = jumps.map((j, i) => analyseJump(j, i).suspect);
-  const bestI = hs.indexOf(Math.max(...hs.map((h, i) => sus[i] ? -1 : (h ?? -1))));
-  selectJump(bestI < 0 ? 0 : bestI);
-  $('autoNote').innerHTML = (box ? '<b>跳箱模式</b>：' : '') + (jumps.length > 1 ? `识别到 <b style="color:var(--accent)">${jumps.length} 次起跳</b>，已打开最高的一次，可在列表切换。` : '已自动标记。') +
+  const rows = jumps.map(analyseJump);
+  const stats = summarizeJumps(rows);
+  const firstRef = rows.findIndex(row => row.reference_height_cm != null);
+  selectJump(stats.best_jump_index == null ? Math.max(0,firstRef) : stats.best_jump_index - 1);
+  $('autoNote').innerHTML = (box ? '<b>跳箱模式</b> · ' : '') + `识别到 ${jumps.length} 次起跳。` +
+    (stats.jumps_included ? (jumps.length > 1 ? '已打开本次最佳，可在列表切换。' : '已自动标记。') : firstRef >= 0 ? '已显示参考值，本次没有计入成绩的跳次。' : '请检查帧率和起落帧。') +
     (rejected ? `（已忽略 ${rejected} 个不像真正腾空的动作）` : '') +
     (signal === 'foot' ? '（画面里髋部不完整，本次用脚部轨迹计算）' : '') +
-    (viewInfo.frontal ? '（看起来是正面或背面拍摄，侧面拍摄更准）' : '') +
-    '<b>建议逐帧检查</b>起跳和落地帧，有偏差就跳到正确的帧重新点"标记"。';
+    (viewInfo.frontal ? '（建议从正侧面拍摄）' : '');
 }
 
 compute(); drawTimeline();

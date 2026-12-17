@@ -206,11 +206,14 @@ video.addEventListener('loadedmetadata', async () => {
   $('stage').classList.add('loaded'); $('zoomVid').disabled = false; sizeStage();
   $('fileName').style.color = '';
   $('estFps').disabled = false;
-  await autoDetectFps(currentFile);
+  const opened = currentFile;
+  await autoDetectFps(opened);
+  if (opened !== currentFile) return;
   $('auto').disabled = false;
   $('autoNote').textContent = `已载入：${video.videoWidth}×${video.videoHeight}，${video.duration.toFixed(2)} 秒。` +
     (isTranscoded ? `原视频已在本机转成 H.264（用时 ${transcodeSecs} 秒，帧数和时间与原视频一致）。` : '') + '可以开始识别了。';
   seekTo(0); render();
+  window.mobileUI?.ready(opened);
   if (autoRunAfterLoad) { autoRunAfterLoad = false; if (isTranscoded) $('auto').click(); }
 });
 video.addEventListener('seeked', () => render());

@@ -16,9 +16,10 @@ async function histTx(mode, fn) {
   const db = await histDB();
   return new Promise((res, rej) => {
     const tx = db.transaction(HIST_STORE, mode), st = tx.objectStore(HIST_STORE);
-    const out = fn(st);
-    tx.oncomplete = () => res(out && 'result' in out ? out.result : undefined);
-    tx.onerror = () => rej(tx.error);
+    tx.onabort = () => { db.close(); rej(tx.error || new Error('本地存储操作未完成。')); };
+    let out;
+    tx.oncomplete = () => { db.close(); res(out && 'result' in out ? out.result : undefined); };
+    try { out = fn(st); } catch (e) { tx.abort(); rej(e); }
   });
 }
 const histAll = () => histTx('readonly', st => st.getAll());
@@ -37,7 +38,12 @@ function histSnapshotThumb() {
 }
 function scheduleHistorySave() {
   clearTimeout(histTimer);
-  histTimer = setTimeout(saveHistory, 1200);
+  histTimer = setTimeout(flushHistorySave, 450);
+}
+function flushHistorySave() {
+  if (histTimer==null) return;
+  clearTimeout(histTimer);histTimer=null;
+  return saveHistory();
 }
 async function saveHistory() {
   if (!currentFile || !jumps.some(j => j.takeoff != null && j.landing != null && j.landing > j.takeoff)) return;
@@ -54,15 +60,24 @@ async function saveHistory() {
                   summary: rep.summary, jumps: rep.jumps, report: rep };
     await histPut(rec);
     await refreshHistory();
-  } catch (e) { console.warn('history save failed', e); }
+  } catch (e) { console.warn('history save failed', e); historyMessage('本地保存失败，请在结果区导出 JSON。'); }
 }
 const fmtDate = iso => { const d = new Date(iso); const p = n => String(n).padStart(2, '0');
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`; };
 const escHtml = t => String(t ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+// Normalize in memory only. Older sessions remain untouched in IndexedDB.
+function historyForDisplay(rec) {
+  const rows = rec.jumps ?? rec.report?.jumps;
+  if (!Array.isArray(rows)) return rec;
+  const jumps = rows.map(scoreJump);
+  const summary = summarizeJumps(jumps);
+  return { ...rec, jumps, summary, report: { ...rec.report, jumps, summary } };
+}
 async function refreshHistory() {
-  try { histCache = (await histAll()).sort((a, b) => a.created_at < b.created_at ? 1 : -1); }
+  try { histCache = (await histAll()).map(historyForDisplay).sort((a, b) => a.created_at < b.created_at ? 1 : -1); }
   catch { histCache = []; $('historyNote').textContent = '这个浏览器不支持本地存储（IndexedDB），历史记录无法保存。'; }
   $('historyCount').textContent = histCache.length || '';
+  window.mobileUI?.refresh();
   if (!$('historyPanel').hidden) renderHistory();
 }
 function histTrendSVG(recs) {
@@ -85,22 +100,102 @@ function histTrendSVG(recs) {
     ${grid}<path d="${area}" fill="url(#hg)"/><path d="${line}" fill="none" stroke="var(--accent)" stroke-width="1.8" stroke-linejoin="round"/>${dots}
     ${lab(0, 'start')}${lab(pts.length - 1, 'end')}</svg>`;
 }
+const historyTabs = {vertical_jump:'histVertical',box_jump:'histBox',unknown:'histUnknown'};
+const historyNames = {vertical_jump:'原地纵跳',box_jump:'跳箱',unknown:'旧记录'};
+let historyFilter = null;
+function historyModeOf(rec) {
+  const value = rec.report?.mode;
+  return Object.hasOwn(historyTabs,value) ? value : 'unknown';
+}
+function historyMessage(text) {
+  $('historyStatus').hidden = !text;
+  $('historyStatus').textContent = text;
+}
+function readHistoryBackup(data) {
+  const check = ok => { if (!ok) throw Error('文件格式不符。请选择历史记录中“导出全部 JSON”得到的备份。'); };
+  check(Array.isArray(data) && data.length && data.length<=10000);
+  return data.map(r=>{
+    check(typeof r?.id==='string' && /^[a-zA-Z0-9_-]{1,128}$/.test(r.id) &&
+      typeof r.created_at==='string' && Number.isFinite(Date.parse(r.created_at)) &&
+      typeof r.file==='string' && Number.isFinite(r.fps) && r.fps>0 && r.fps<=10000 &&
+      Array.isArray(r.jumps) && r.jumps.length && r.jumps.length<=10000 &&
+      (!r.manual_jumps || (Array.isArray(r.manual_jumps) && r.manual_jumps.every(Number.isSafeInteger))));
+    const seen=new Set();
+    for (const j of r.jumps) {
+      check(Number.isSafeInteger(j?.index) && j.index>0 && !seen.has(j.index) &&
+        Number.isSafeInteger(j.takeoff_frame) && j.takeoff_frame>=0 &&
+        Number.isSafeInteger(j.landing_frame) && j.landing_frame>j.takeoff_frame &&
+        [j.raw_estimate_cm,j.jump_height_cm].every(v=>v==null||Number.isFinite(v)) &&
+        [j.problems,j.warnings].every(v=>v==null || (Array.isArray(v)&&v.every(x=>typeof x==='string'))));
+      seen.add(j.index);
+    }
+    // Rebuild the rollups. Never reuse embedded markup, thumbnails or remote URLs.
+    const report={...r.report};
+    delete report.trajectory; delete report.scan;
+    return historyForDisplay({id:r.id,created_at:new Date(r.created_at).toISOString(),updated_at:r.updated_at,
+      file:r.file,fps:r.fps,fps_source:r.fps_source,thumb:null,manual_jumps:r.manual_jumps||[],jumps:r.jumps,report});
+  });
+}
+function addHistoryRows(st,records,counts) {
+  // Check keys and insert within one read/write transaction, including duplicates in one backup.
+  const rq=st.getAllKeys();
+  rq.onsuccess=()=>{
+    const keys=new Set(rq.result);
+    for (const row of records) {
+      if (keys.has(row.id)) { counts.skipped++; continue; }
+      st.add(row); keys.add(row.id); counts.added++;
+    }
+  };
+}
+$('historyRestore').onclick=()=>$('historyFile').click();
+$('historyFile').onchange=async e=>{
+  const file=e.target.files[0];e.target.value='';
+  if (!file) return;
+  $('historyRestore').disabled=true;
+  try {
+    if (file.size>64*1024*1024) throw Error('备份过大，请选择 64 MB 以内的文件。');
+    const records=readHistoryBackup(JSON.parse((await file.text()).replace(/^\uFEFF/,'')));
+    const counts={added:0,skipped:0};
+    await histTx('readwrite',st=>addHistoryRows(st,records,counts));
+    historyFilter=historyModeOf(records[0]);
+    await refreshHistory();
+    historyMessage('已恢复 '+counts.added+' 次测试，跳过 '+counts.skipped+' 条重复记录。');
+  } catch (err) {
+    historyMessage(err instanceof SyntaxError?'无法读取 JSON，未写入记录。':(err.message||'无法恢复，请检查文件和存储空间。'));
+  } finally { $('historyRestore').disabled=false; }
+};
+for(const [mode,id] of Object.entries(historyTabs)) $(id).onclick=()=>{historyFilter=mode;renderHistory();};
 function renderHistory() {
-  const recs = histCache;
+  const available = histCache.map(historyModeOf);
+  const current=isBoxMode()?'box_jump':'vertical_jump';
+  if (!historyFilter || (historyFilter==='unknown' && !available.includes('unknown')))
+    historyFilter=available.includes(current)?current:(available[0]||current);
+  for (const [mode,id] of Object.entries(historyTabs)){
+    const count=available.filter(x=>x===mode).length;
+    $(id).hidden=mode==='unknown'&&!count;
+    $(id).textContent=historyNames[mode]+' '+count;
+    $(id).setAttribute('aria-pressed',String(mode===historyFilter));
+  }
+  const recs = histCache.filter(r=>historyModeOf(r)===historyFilter);
   const bests = recs.map(r => r.summary?.best_jump_cm).filter(v => v != null);
   const last = recs.find(r => r.summary?.best_jump_cm != null);
   const stat = (lab, v, unit = 'cm') => `<div class="hist-stat"><span class="label">${lab}</span><span class="num">${v ?? '—'}${v != null && unit ? `<small>${unit}</small>` : ''}</span></div>`;
-  $('historyStats').innerHTML = stat('测试次数', recs.length, '次') + stat('历史最佳', bests.length ? Math.max(...bests) : null) + stat('最近一次', last ? last.summary.best_jump_cm : null);
+  $('historyStats').innerHTML = stat('测试次数', recs.length, '次') + stat('历史最佳', bests.length ? Math.max(...bests) : null) + stat('最近有效', last ? last.summary.best_jump_cm : null);
   $('historyTrend').innerHTML = histTrendSVG(recs);
   if (!recs.length) { $('historyList').innerHTML = '<div class="hist-empty">还没有记录。上传视频并识别出起跳后，结果会自动保存在这里。</div>'; return; }
   $('historyList').innerHTML = recs.map(r => {
     const s = r.summary || {}, js = r.jumps || [];
-    const rows = js.map(j => `<tr><td>第 ${j.index} 跳${(r.manual_jumps || []).includes(j.index) ? ' · 手动' : ''}${j.suspect ? ' · 可疑' : ''}</td><td>${j.takeoff_frame} → ${j.landing_frame}</td><td class="h">${j.jump_height_cm ?? '—'} cm</td></tr>`).join('');
+    const refs = js.filter(j => j.reference_height_cm != null);
+    const singleRef = !s.jumps_included && refs.length === 1 ? refs[0] : null;
+    const refText = j => `<span class="reference">${referenceLabel(j)}<br>${j.reference_height_cm.toFixed(1)} cm</span>`;
+    const rows = js.map(j => `<tr><td>第 ${j.index} 跳${(r.manual_jumps || []).includes(j.index) ? ' · 手动' : ''}
+      ${j.eligible ? '' : `<br><small>未计入 · ${escHtml(j.exclusion_reason)}</small>`}</td>
+      <td>${j.takeoff_frame} → ${j.landing_frame}</td><td class="h">${j.eligible ? j.jump_height_cm + ' cm' : j.reference_height_cm != null ? refText(j) : '—'}</td></tr>`).join('');
     return `<details class="hist-item${r.id === histId ? ' current' : ''}" data-id="${r.id}">
       <summary>${r.thumb ? `<img class="hist-thumb" src="${r.thumb}" alt="">` : '<span class="hist-thumb"></span>'}
         <span class="hist-meta">${fmtDate(r.created_at)}${r.id === histId ? '<em style="color:var(--accent)">当前</em>' : ''}${(r.manual_jumps || []).length ? '<em title="有跳次的起跳/落地帧是手动标记或修正的">含手动帧</em>' : ''}
-          <small>${escHtml(r.file || '未命名视频')} · ${js.length} 跳 · 平均 ${s.mean_jump_cm ?? '—'} · 中位 ${s.median_jump_cm ?? '—'} cm · ${r.fps} fps</small></span>
-        <span class="hist-best">${s.best_jump_cm ?? '—'}<small>cm</small></span></summary>
+          <small>${escHtml(r.file || '未命名视频')} · 计入 ${s.jumps_included}/${js.length} 跳 · ${s.jumps_included ? `平均 ${s.mean_jump_cm} · 中位 ${s.median_jump_cm} cm` : refs.length ? `${refs.length} 跳有参考值` : '暂无可用估算'} · ${r.fps} fps</small></span>
+        <span class="hist-best">${s.best_jump_cm != null ? s.best_jump_cm + '<small>cm</small>' : singleRef ? refText(singleRef) : refs.length ? '<small>查看参考值</small>' : '—'}</span></summary>
       <div class="hist-body"><table class="hist-jumps"><tr><th>跳次</th><th>起跳 → 落地帧</th><th>高度</th></tr>${rows}</table>
         <div class="hist-actions"><button class="ghost" data-act="json">导出这次 JSON</button><button class="ghost danger" data-act="del">删除</button></div></div>
     </details>`;
@@ -118,7 +213,15 @@ function renderHistory() {
 }
 function openHistory(open) {
   $('historyPanel').hidden = $('historyMask').hidden = !open;
-  if (open) renderHistory();
+  if (open) {
+    historyFilter=currentFile?(isBoxMode()?'box_jump':'vertical_jump'):null;
+    renderHistory();
+    const pending=flushHistorySave();
+    if (pending) {
+      const lock=flag=>{ for(const id of ['historyExportJSON','historyExportCSV','historyClear']) $(id).disabled=flag; };
+      lock(true); pending.finally(()=>lock(false));
+    }
+  }
 }
 $('historyBtn').onclick = () => openHistory(true);
 $('historyClose').onclick = $('historyMask').onclick = () => openHistory(false);
@@ -129,18 +232,20 @@ $('historyExportJSON').onclick = () => {
 };
 $('historyExportCSV').onclick = () => {
   if (!histCache.length) return;
-  const q = v => { v = v == null ? '' : String(v); return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
-  const head = ['测试时间', '视频', '帧率', '跳次', '起跳帧', '落地帧', '跳跃高度_cm', '手动帧', '可疑', '本次最佳_cm', '本次平均_cm'];
+  const q = v => { if(typeof v==='string' && /^\s*[=+@-]/.test(v)) v="'"+v; v = v == null ? '' : String(v); return /[",\r\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
+  const head = ['测试时间', '视频', '帧率', '跳次', '起跳帧', '落地帧', '跳跃高度_cm', '手动帧', '可疑', '本次最佳_cm', '本次平均_cm', '计入统计', '未计入原因', '原始估算_cm', '可信度', '动作', '参考高度_cm', '参考类型'];
   const rows = [];
   histCache.slice().reverse().forEach(r => (r.jumps || []).forEach(j => rows.push([fmtDate(r.created_at), r.file, r.fps, j.index, j.takeoff_frame, j.landing_frame,
-    j.jump_height_cm, (r.manual_jumps || []).includes(j.index) ? '是' : '', j.suspect ? '是' : '', r.summary?.best_jump_cm, r.summary?.mean_jump_cm])));
+    j.jump_height_cm, (r.manual_jumps || []).includes(j.index) ? '是' : '', j.suspect ? '是' : '', r.summary?.best_jump_cm, r.summary?.mean_jump_cm,
+    j.eligible ? '是' : '否', j.exclusion_reason, j.raw_estimate_cm, j.confidence?.level, historyNames[historyModeOf(r)], j.reference_height_cm, referenceLabel(j)])));
   downloadText(`JumpMeter_历史记录_${new Date().toISOString().slice(0, 10)}.csv`, '\ufeff' + [head, ...rows].map(r => r.map(q).join(',')).join('\r\n'), 'text/csv;charset=utf-8');
 };
 $('historyClear').onclick = async () => {
   const b = $('historyClear');
   if (b.dataset.armed !== '1') { b.dataset.armed = '1'; b.textContent = '再点一次确认清空'; setTimeout(() => { b.dataset.armed = ''; b.textContent = '清空全部'; }, 3000); return; }
   b.dataset.armed = ''; b.textContent = '清空全部';
-  await histClearAll(); histId = null; await refreshHistory(); renderHistory();
+  clearTimeout(histTimer); histTimer=null; await histClearAll(); histId = null; await refreshHistory(); renderHistory();
 };
-refreshHistory();
+document.addEventListener('visibilitychange',()=>{ if(document.hidden)flushHistorySave(); });
+document.addEventListener('DOMContentLoaded', refreshHistory, { once: true });
 
