@@ -7,8 +7,11 @@ const HIST_DB = 'jumpmeter', HIST_STORE = 'history';
 function histDB() {
   return new Promise((res, rej) => {
     if (!window.indexedDB) return rej(new Error('no indexedDB'));
-    const rq = indexedDB.open(HIST_DB, 1);
-    rq.onupgradeneeded = () => rq.result.createObjectStore(HIST_STORE, { keyPath: 'id' });
+    const rq = indexedDB.open(HIST_DB, 2);
+    rq.onupgradeneeded = () => {
+      for(const name of [HIST_STORE,'athletes'])if(!rq.result.objectStoreNames.contains(name))rq.result.createObjectStore(name,{keyPath:'id'});
+    };
+    rq.onblocked=()=>historyMessage('请关闭其他旧版 JumpMeter 标签页后重试。');
     rq.onsuccess = () => res(rq.result); rq.onerror = () => rej(rq.error);
   });
 }
@@ -25,7 +28,9 @@ async function histTx(mode, fn) {
 const histAll = () => histTx('readonly', st => st.getAll());
 const histPut = rec => histTx('readwrite', st => st.put(rec));
 const histDel = id => histTx('readwrite', st => st.delete(id));
-const histClearAll = () => histTx('readwrite', st => st.clear());
+const histClearAll = (id) => histTx('readwrite',st=>{
+  st.openCursor().onsuccess=e=>{const c=e.target.result;if(c){if((c.value.owner||'')===id)c.delete();c.continue();}};
+});
 
 function histSnapshotThumb() {
   try {
@@ -54,8 +59,8 @@ async function saveHistory() {
     if (!histId) histId = 'h' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
     if (!histThumb) histThumb = histSnapshotThumb();
     const manual = jumps.map((j, i) => (!j.auto || j.takeoff !== j.auto.takeoff || j.landing !== j.auto.landing) ? i + 1 : null).filter(Boolean);
-    const old = histCache.find(r => r.id === histId);
-    const rec = { id: histId, created_at: old ? old.created_at : now, updated_at: now, file: rep.video.file, fps: rep.video.fps,
+    const old = allRecords.find(r => r.id === histId);
+    const rec = { id: histId, owner:window.roster?.clip||'', body:window.roster?.snapshot, created_at: old ? old.created_at : now, updated_at: now, file: rep.video.file, fps: rep.video.fps,
                   fps_source: typeof fpsSource !== 'undefined' ? fpsSource : null, thumb: histThumb, manual_jumps: manual,
                   summary: rep.summary, jumps: rep.jumps, report: rep };
     await histPut(rec);
@@ -69,13 +74,18 @@ const escHtml = t => String(t ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<
 function historyForDisplay(rec) {
   const rows = rec.jumps ?? rec.report?.jumps;
   if (!Array.isArray(rows)) return rec;
-  const jumps = rows.map(scoreJump);
+  const protocol=validProtocol(rec.report?.protocol,rec.report?.mode);
+  const jumps = rows.map(row=>scoreJump(protocol?.type==='DJ'&&row.rebound_confirmed!==true
+    ? {...row,suspect:true,problems:row.problems?.length?row.problems:['尚未确认触地后的反弹']} : row));
   const summary = summarizeJumps(jumps);
   return { ...rec, jumps, summary, report: { ...rec.report, jumps, summary } };
 }
+let allRecords=[];
 async function refreshHistory() {
-  try { histCache = (await histAll()).map(historyForDisplay).sort((a, b) => a.created_at < b.created_at ? 1 : -1); }
-  catch { histCache = []; $('historyNote').textContent = '这个浏览器不支持本地存储（IndexedDB），历史记录无法保存。'; }
+  try { allRecords = (await histAll()).map(historyForDisplay).sort((a, b) => a.created_at < b.created_at ? 1 : -1); }
+  catch { allRecords = []; $('historyNote').textContent = '这个浏览器不支持本地存储（IndexedDB），历史记录无法保存。'; }
+  histCache=allRecords.filter(r=>(r.owner||'')===(window.roster?.active||''));
+  window.roster?.paint();
   $('historyCount').textContent = histCache.length || '';
   window.mobileUI?.refresh();
   if (!$('historyPanel').hidden) renderHistory();
@@ -101,13 +111,14 @@ function histTrendSVG(recs) {
     ${lab(0, 'start')}${lab(pts.length - 1, 'end')}</svg>`;
 }
 const historyTabs = {vertical_jump:'histVertical',box_jump:'histBox',unknown:'histUnknown'};
-const historyNames = {vertical_jump:'原地纵跳',box_jump:'跳箱',unknown:'旧记录'};
+const historyNames = {vertical_jump:'纵跳',box_jump:'跳箱',unknown:'旧记录'};
 let historyFilter = null;
 function historyModeOf(rec) {
   const value = rec.report?.mode;
   return Object.hasOwn(historyTabs,value) ? value : 'unknown';
 }
 function historyMessage(text) {
+  if($('athletes')?.open&&$('aError'))$('aError').textContent=text;
   $('historyStatus').hidden = !text;
   $('historyStatus').textContent = text;
 }
@@ -154,7 +165,11 @@ $('historyFile').onchange=async e=>{
   $('historyRestore').disabled=true;
   try {
     if (file.size>64*1024*1024) throw Error('备份过大，请选择 64 MB 以内的文件。');
-    const records=readHistoryBackup(JSON.parse((await file.text()).replace(/^\uFEFF/,'')));
+    const owner=window.roster?.active||'';
+    const data=JSON.parse((await file.text()).replace(/^\uFEFF/,''));
+    if(data?.format==='jm-athlete-v1')return await window.roster.restore(data);
+    if($('athletes')?.open)throw Error('请选择个人备份。旧版记录请从历史记录页恢复。');
+    const records=readHistoryBackup(data).map(r=>({...r,owner}));
     const counts={added:0,skipped:0};
     await histTx('readwrite',st=>addHistoryRows(st,records,counts));
     historyFilter=historyModeOf(records[0]);
@@ -165,7 +180,8 @@ $('historyFile').onchange=async e=>{
   } finally { $('historyRestore').disabled=false; }
 };
 for(const [mode,id] of Object.entries(historyTabs)) $(id).onclick=()=>{historyFilter=mode;renderHistory();};
-function renderHistory() {
+$('histProtocol').onchange=()=>{window.mobileUI?.chooseGroup($('histProtocol').value);renderHistory();};
+function renderHistory(preferred='') {
   const available = histCache.map(historyModeOf);
   const current=isBoxMode()?'box_jump':'vertical_jump';
   if (!historyFilter || (historyFilter==='unknown' && !available.includes('unknown')))
@@ -176,11 +192,13 @@ function renderHistory() {
     $(id).textContent=historyNames[mode]+' '+count;
     $(id).setAttribute('aria-pressed',String(mode===historyFilter));
   }
-  const recs = histCache.filter(r=>historyModeOf(r)===historyFilter);
+  const {rows:recs,p,mean}=groupRecords(histCache.filter(r=>historyModeOf(r)===historyFilter),$('histProtocol'),preferred||protocolKey(currentProtocol()));
+  $('histBasis').textContent=p?definitionNames[p.definition]+' · 按计入跳次计算均值':recs.length?'未分类历史汇总 · 动作可能不同，不计入专项排名。':'';
+
   const bests = recs.map(r => r.summary?.best_jump_cm).filter(v => v != null);
-  const last = recs.find(r => r.summary?.best_jump_cm != null);
+
   const stat = (lab, v, unit = 'cm') => `<div class="hist-stat"><span class="label">${lab}</span><span class="num">${v ?? '—'}${v != null && unit ? `<small>${unit}</small>` : ''}</span></div>`;
-  $('historyStats').innerHTML = stat('测试次数', recs.length, '次') + stat('历史最佳', bests.length ? Math.max(...bests) : null) + stat('最近有效', last ? last.summary.best_jump_cm : null);
+  $('historyStats').innerHTML = stat('测试次数', recs.length, '次') + stat(p?'专项最佳':'历史最高', bests.length ? Math.max(...bests) : null) + stat('平均高度', mean);
   $('historyTrend').innerHTML = histTrendSVG(recs);
   if (!recs.length) { $('historyList').innerHTML = '<div class="hist-empty">还没有记录。上传视频并识别出起跳后，结果会自动保存在这里。</div>'; return; }
   $('historyList').innerHTML = recs.map(r => {
@@ -197,12 +215,13 @@ function renderHistory() {
           <small>${escHtml(r.file || '未命名视频')} · 计入 ${s.jumps_included}/${js.length} 跳 · ${s.jumps_included ? `平均 ${s.mean_jump_cm} · 中位 ${s.median_jump_cm} cm` : refs.length ? `${refs.length} 跳有参考值` : '暂无可用估算'} · ${r.fps} fps</small></span>
         <span class="hist-best">${s.best_jump_cm != null ? s.best_jump_cm + '<small>cm</small>' : singleRef ? refText(singleRef) : refs.length ? '<small>查看参考值</small>' : '—'}</span></summary>
       <div class="hist-body"><table class="hist-jumps"><tr><th>跳次</th><th>起跳 → 落地帧</th><th>高度</th></tr>${rows}</table>
-        <div class="hist-actions"><button class="ghost" data-act="json">导出这次 JSON</button><button class="ghost danger" data-act="del">删除</button></div></div>
+        <div class="hist-actions"><button class="ghost" data-act="json">导出这次 JSON</button><button class="ghost" data-act="move">更改归属</button><button class="ghost danger" data-act="del">删除</button></div></div>
     </details>`;
   }).join('');
   $('historyList').querySelectorAll('[data-act]').forEach(b => b.onclick = async () => {
     const id = b.closest('.hist-item').dataset.id, rec = histCache.find(r => r.id === id);
     if (!rec) return;
+    if(b.dataset.act==='move')return window.roster.move(rec);
     if (b.dataset.act === 'json') {
       downloadText(`${(rec.file || 'jump').replace(/\.[^.]+$/, '')}_${rec.created_at.slice(0, 16).replace(/[:T]/g, '-')}.json`, JSON.stringify(rec.report, null, 2), 'application/json');
     } else if (b.dataset.act === 'del') {
@@ -211,11 +230,12 @@ function renderHistory() {
     }
   });
 }
-function openHistory(open) {
+function openHistory(open,mode=null,group='') {
   $('historyPanel').hidden = $('historyMask').hidden = !open;
   if (open) {
-    historyFilter=currentFile?(isBoxMode()?'box_jump':'vertical_jump'):null;
-    renderHistory();
+    $('histProtocol').value='';
+    historyFilter=mode||(currentFile?(isBoxMode()?'box_jump':'vertical_jump'):null);
+    renderHistory(group);
     const pending=flushHistorySave();
     if (pending) {
       const lock=flag=>{ for(const id of ['historyExportJSON','historyExportCSV','historyClear']) $(id).disabled=flag; };
@@ -233,19 +253,20 @@ $('historyExportJSON').onclick = () => {
 $('historyExportCSV').onclick = () => {
   if (!histCache.length) return;
   const q = v => { if(typeof v==='string' && /^\s*[=+@-]/.test(v)) v="'"+v; v = v == null ? '' : String(v); return /[",\r\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
-  const head = ['测试时间', '视频', '帧率', '跳次', '起跳帧', '落地帧', '跳跃高度_cm', '手动帧', '可疑', '本次最佳_cm', '本次平均_cm', '计入统计', '未计入原因', '原始估算_cm', '可信度', '动作', '参考高度_cm', '参考类型'];
+  const head = ['测试时间', '视频', '帧率', '跳次', '起跳帧', '落地帧', '跳跃高度_cm', '手动帧', '可疑', '本次最佳_cm', '本次平均_cm', '计入统计', '未计入原因', '原始估算_cm', '可信度', '动作', '参考高度_cm', '参考类型','专项','测量定义'];
   const rows = [];
   histCache.slice().reverse().forEach(r => (r.jumps || []).forEach(j => rows.push([fmtDate(r.created_at), r.file, r.fps, j.index, j.takeoff_frame, j.landing_frame,
     j.jump_height_cm, (r.manual_jumps || []).includes(j.index) ? '是' : '', j.suspect ? '是' : '', r.summary?.best_jump_cm, r.summary?.mean_jump_cm,
-    j.eligible ? '是' : '否', j.exclusion_reason, j.raw_estimate_cm, j.confidence?.level, historyNames[historyModeOf(r)], j.reference_height_cm, referenceLabel(j)])));
+    j.eligible ? '是' : '否', j.exclusion_reason, j.raw_estimate_cm, j.confidence?.level, historyNames[historyModeOf(r)], j.reference_height_cm, referenceLabel(j),protocolLabel(validProtocol(r.report?.protocol,r.report?.mode)),definitionNames[validProtocol(r.report?.protocol,r.report?.mode)?.definition]||'未确认'])));
   downloadText(`JumpMeter_历史记录_${new Date().toISOString().slice(0, 10)}.csv`, '\ufeff' + [head, ...rows].map(r => r.map(q).join(',')).join('\r\n'), 'text/csv;charset=utf-8');
 };
 $('historyClear').onclick = async () => {
   const b = $('historyClear');
-  if (b.dataset.armed !== '1') { b.dataset.armed = '1'; b.textContent = '再点一次确认清空'; setTimeout(() => { b.dataset.armed = ''; b.textContent = '清空全部'; }, 3000); return; }
-  b.dataset.armed = ''; b.textContent = '清空全部';
-  clearTimeout(histTimer); histTimer=null; await histClearAll(); histId = null; await refreshHistory(); renderHistory();
+  const owner=window.roster?.active||'';
+  if (b.dataset.armed !== '1'||b.dataset.owner!==owner) { b.dataset.owner=owner; b.dataset.armed = '1'; b.textContent = '再点一次确认清空'; setTimeout(() => { b.dataset.armed = ''; b.textContent = '清空本人记录'; }, 3000); return; }
+  b.dataset.armed = ''; b.textContent = '清空本人记录';
+  await flushHistorySave(); await histClearAll(owner); if(owner===(window.roster?.clip||''))histId = null; await refreshHistory(); renderHistory();
 };
 document.addEventListener('visibilitychange',()=>{ if(document.hidden)flushHistorySave(); });
-document.addEventListener('DOMContentLoaded', refreshHistory, { once: true });
+document.addEventListener('DOMContentLoaded', ()=>window.roster?window.roster.init():refreshHistory(), { once: true });
 

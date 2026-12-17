@@ -17,7 +17,7 @@ function syncDesk(rows) {
   document.body.dataset.phase = phase;
   document.body.classList.toggle('has-pose', !!series?.length);
   $('togglePose').hidden = !series?.length;
-  $('setupTitle').textContent = phase === 'import' ? '开始测量' : phase === 'ready' ? '测量设置' : isBoxMode() ? '跳箱' : '原地纵跳';
+  $('setupTitle').textContent = phase === 'import' ? '开始测量' : phase === 'ready' ? '测量设置' : protocolLabel(currentProtocol());
   $('clipName').textContent = currentFile?.name || '';
   $('clipName').title = currentFile?.name || '';
   $('auto').textContent = phase === 'results' ? '重新分析' : '开始分析';

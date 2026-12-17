@@ -135,6 +135,54 @@ function makePreview(count, w, h) {
     };
   } catch { return null; }
 }
+// Local block matching on adjacent decoded frames. Keep only one image and
+// export motion, never pixel samples. No matching across cuts in analysis ranges.
+function pixelProbe(enabled,width,height,reuse) {
+  if(!enabled)return ()=>null;
+  const sample=reuse?null:makePreview(220,width,height);
+  let prev=null;
+  function match(a,b,k){
+    const u=a.lm?.[k],v=b.lm?.[k];
+    if(!u||!v||Math.min(u.visibility??0,v.visibility??0)<.65)return null;
+    const {width:w,height:h}=b.im, p=a.im.data,q=b.im.data;
+    const x=Math.round(u.x*w),y=Math.round(u.y*h);
+    const dx=Math.round(v.x*w)-x,dy=Math.round(v.y*h)-y;
+    if(x<4||y<4||x>=w-4||y>=h-4||x+dx<9||y+dy<9||x+dx>=w-9||y+dy>=h-9||
+       Math.abs(dx)>w*.12||Math.abs(dy)>h*.14)return null;
+    const luma=(d,i)=>(d[i]+2*d[i+1]+d[i+2])*.25;
+    const patch=[];
+    let lo=255,hi=0;
+    for(let j=-4;j<=4;j++)for(let i=-4;i<=4;i++){
+      const offset=4*((y+j)*w+x+i),z=luma(p,offset);
+      lo=Math.min(lo,z);hi=Math.max(hi,z);patch.push([offset,z]);
+    }
+    if(hi-lo<30)return null;
+    let best=Infinity,second=Infinity,shift=0;
+    for(let j=dy-4;j<=dy+4;j++)for(let i=dx-4;i<=dx+4;i++){
+      const off=4*(j*w+i);
+      let cost=0;
+      for(const [pos,z] of patch)cost+=Math.abs(z-luma(q,pos+off));
+      if(cost<best){second=best;best=cost;shift=j;}
+      else second=Math.min(second,cost);
+    }
+    if(best>81*15||second-best<81*1.5||Math.abs(shift-dy)===4)return null;
+    return shift;
+  }
+  return (idx,source,lm,image)=>{
+    const im=image||sample?.(source);
+    if(!im){prev=null;return null;}
+    const next={idx,im,lm},a=prev;
+    // Worker transfers the review image to the UI, detaching its buffer.
+    // Own exactly one previous pixel array for comparison on the next call.
+    prev=reuse?{idx,lm,im:{width:im.width,height:im.height,data:im.data.slice()}}:next;
+    if(!a||!a.im.data.length||!im.data.length||a.idx+1!==idx||a.im.width!==im.width||a.im.height!==im.height)return null;
+    const p=a.im.data,q=im.data;
+    let same=true;
+    for(let i=0;i<p.length;i++)if(p[i]!==q[i]){same=false;break;}
+    return {from:idx-1,same,height:im.height,dy:same?null:[29,30,31,32].map(k=>match(a,next,k))};
+  };
+}
+
 async function poseRun(msg, post) {
   const { file, fps, t0, maxSide, visionBase, model } = msg;
   const numPoses = msg.numPoses || 1;
@@ -195,8 +243,9 @@ async function poseRun(msg, post) {
   let next = rank.get(us(ix.samples[ks].cts)) || 0; const pending = new Map(); let decErr = null, wake = null;
   const ping = () => { if (wake) { const w = wake; wake = null; w(); } };
   const preview = makePreview(msg.previewCount,canvas.width,canvas.height);
+  const probe=pixelProbe(msg.inspect,canvas.width,canvas.height,!!preview);
   const emit = (i, frame) => {
-    let image = null;
+    let image = null, motion = null;
     if (!need(i)) { if (frame) frame.close(); return; }
     let lm = null;
     if (frame) {
@@ -207,11 +256,12 @@ async function poseRun(msg, post) {
       if (preview) image = preview(bmp);
       let r;
       try { r = lmk.detectForVideo(bmp, t0 + (msg.usePts ? (byCts[i]-byCts[0]) * 1000 / ix.timescale : i * 1000 / fps));
+        const L = pickPose(r.landmarks);
+        if (L) lm = L.map(p => ({ x: p.x, y: p.y, visibility: p.visibility }));
+        motion=probe(i,bmp,lm,image);
       } finally { bmp.close(); }
-      const L = pickPose(r.landmarks);
-      if (L) lm = L.map(p => ({ x: p.x, y: p.y, visibility: p.visibility }));
     }
-    post({ type: 'pose', i, lm, image });
+    post({ type: 'pose', i, lm, image, motion });
   };
   const flushReady = force => {
     while (pending.has(next)) { emit(next, pending.get(next)); pending.delete(next); next++; }
@@ -250,6 +300,7 @@ async function poseRun(msg, post) {
 const POSE_WORKER = `${sampleReader.toString()}
 ${mp4Index.toString()}
 ${makePreview.toString()}
+${pixelProbe.toString()}
 ${poseRun.toString()}
 self.onmessage = async ({ data }) => {
   try { await poseRun(data, m => self.postMessage(m, m.image ? [m.image.data.buffer] : [])); }
@@ -277,7 +328,7 @@ function analyseInWorker(file, t0, opts, onPose, onInfo) {
     w.onerror = e => { console.warn('[JumpMeter] pose worker failed', e.message || e); end(false, '后台线程出错：' + (e.message || '未知错误')); };
     w.onmessage = ({ data: m }) => {
       if(finished)return;
-      if (m.type === 'pose') { got++; arm(30000); onPose(m.i, m.lm, m.image); }
+      if (m.type === 'pose') { got++; arm(30000); onPose(m.i, m.lm, m.image, m.motion); }
       else if (m.type === 'frames' || m.type === 'ready') { arm(120000); onInfo(m); }
       else if (m.type === 'done') end(true);
       else if (m.type === 'info') console.info('[JumpMeter] pose worker:', m.text);
@@ -289,7 +340,7 @@ function analyseInWorker(file, t0, opts, onPose, onInfo) {
           /^decoder |^codec /.test(r) && !got ? 'codec' : '');
       }
     };
-    w.postMessage({ file, previewCount: opts.previewCount, fps: playbackFps(), usePts:!!mediaClock?.times, sampleCount:mediaClock?.frames, t0, maxSide: opts.maxSide || 1920, ranges: opts.ranges, step: opts.step || 1, numPoses: opts.numPoses || 1,
+    w.postMessage({ file, inspect:opts.inspect, previewCount: opts.previewCount, fps: playbackFps(), usePts:!!mediaClock?.times, sampleCount:mediaClock?.frames, t0, maxSide: opts.maxSide || 1920, ranges: opts.ranges, step: opts.step || 1, numPoses: opts.numPoses || 1,
       visionBase: 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.21',
       model: (POSE_MODELS[opts.model] || POSE_MODELS.full).url });
   });
@@ -412,8 +463,9 @@ $('auto').onclick = async () => {
       prog.hidden = false; prog.max = todo; prog.value = 0;
       const previewCount = document.body.classList.contains('mobileUI') && N <= 360 &&
         step === 1 && model === FINE_MODEL ? N : 0;
-      const onPose = (i, lm, image) => {
-        out.push({ idx: i, lm, image }); prog.value = out.length;
+      const inspect=step===1 && model===FINE_MODEL;
+      const onPose = (i, lm, image, motion) => {
+        out.push({ idx: i, lm, image, motion }); prog.value = out.length;
         if (out.length % 10 === 0) document.title = `${label} ${Math.round(100 * out.length / todo)}% · ` + title0;
         if (!previewCount) follow(i);
       };
@@ -422,7 +474,7 @@ $('auto').onclick = async () => {
       const t0 = tsBase;
       let res;
       try {
-        res = await analyseInWorker(currentFile, t0, { ranges, step, maxSide, model, numPoses: poses, signal, previewCount }, onPose, m => {
+        res = await analyseInWorker(currentFile, t0, { ranges, step, maxSide, model, numPoses: poses, signal, previewCount, inspect }, onPose, m => {
           if (m.type === 'frames') $('autoNote').textContent = `${label}：加载${POSE_MODELS[model].name}（首次约 ${POSE_MODELS[model].mb} MB，之后会缓存）…`;
           if (m.type === 'ready') $('autoNote').textContent = `${label}…（后台模式：可以切到别的标签页，识别会继续）· 版本 ${APP_VERSION}`;
         });
@@ -460,6 +512,7 @@ $('auto').onclick = async () => {
       };
       const list = []; for (const [p, q] of ranges) for (let i = p; i <= q; i += step) list.push(i);
       const preview = makePreview(previewCount,video.videoWidth,video.videoHeight);
+      const probe=pixelProbe(inspect,video.videoWidth,video.videoHeight,!!preview);
       let lastTs = -Infinity;
       try {
         for (let n = 0; n < list.length; n++) {
@@ -468,7 +521,8 @@ $('auto').onclick = async () => {
           const ts = Math.max(tsBase + mediaTimeAt(i) * 1000, lastTs + 1); lastTs = ts;
           const r = lmk.detectForVideo(video, ts);
           if (document.hidden) { n--; continue; }     // went to the background mid-frame: redo this frame
-          out.push({ idx: i, lm: pickPoseMain(r.landmarks), image: preview?.(video) }); prog.value = out.length;
+          const lm=pickPoseMain(r.landmarks),image=preview?.(video);
+          out.push({idx:i,lm,image,motion:probe(i,video,lm,image)}); prog.value = out.length;
           if (n % 10 === 0) document.title = `${label} ${Math.round(100 * n / list.length)}% · ` + title0;
           if (n % 5 === 0) render();
         }
@@ -549,15 +603,15 @@ $('auto').onclick = async () => {
     jumps=[]; sel=-1; takeoffIdx=landingIdx=null; viewInfo=null;
     reviewPose(f.frames, 'analysis');
     series = [];
-    for (const { idx: i, lm } of f.frames.sort((p, q) => p.idx - q.idx)) {
+    for (const { idx: i, lm, motion } of f.frames.sort((p, q) => p.idx - q.idx)) {
       if (lm) {
         // foot = lowest point of heels / toes (largest image y); hip = mid-hip
         const foot = Math.max(lm[29].y, lm[30].y, lm[31].y, lm[32].y);
         const hip = (lm[23].y + lm[24].y) / 2;
         const visHip = Math.min(lm[23].visibility ?? 1, lm[24].visibility ?? 1);
         const visFoot = Math.min(...[29, 30, 31, 32].map(k => lm[k].visibility ?? 1));
-        series.push({ idx: i, foot, hip, vis: Math.min(visHip, visFoot), visHip, visFoot, lm: lm.map(p => ({ x: p.x, y: p.y, visibility:p.visibility })) });
-      } else series.push({ idx: i, foot: null, hip: null, lm: null });
+        series.push({ idx: i, motion, foot, hip, vis: Math.min(visHip, visFoot), visHip, visFoot, lm: lm.map(p => ({ x: p.x, y: p.y, visibility:p.visibility })) });
+      } else series.push({ idx: i, motion, foot: null, hip: null, lm: null });
     }
     prog.hidden = true;
     // always end with a visible outcome: a result, or why there is none

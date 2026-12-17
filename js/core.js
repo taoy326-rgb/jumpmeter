@@ -9,7 +9,7 @@ const G = 9.80665;
 let takeoffIdx = null, landingIdx = null;
 let jumps = [], sel = -1;   // all detected / added jumps: [{takeoff, landing}], sel = index being viewed
 let series = null;        // [{idx, foot, hip, lm}] from pose analysis
-const APP_VERSION = '17.4.2（同帧回放）';
+const APP_VERSION = '18.1.4（运动员档案）';
 const BOX_SCALE_LIMIT = 1.25; // ratio of projected leg lengths, not a calibrated distance
 console.info('[JumpMeter] version', APP_VERSION);
 let landmarker = null, landmarkerUsed = false, tsBase = 0, autoRunAfterLoad = false;   // VIDEO mode needs strictly increasing timestamps
@@ -108,7 +108,7 @@ function loadFile(f, transcoded = false) {
   if (!isVideo) { flashDrop(`「${f.name || '剪贴板内容'}」不是视频文件`, true); return; }
   pauseReview(); video.style.opacity = ""; reviewIndex = 0; reviewSurface = null;
   flushHistorySave();
-  if (!transcoded) { histId = null; histThumb = null; }
+  if (!transcoded) { histId = null; histThumb = null; window.roster?.bindClip(true); }
   currentFile = f; isTranscoded = transcoded;
 
   resetLens();clearPlane();$('planePanel').open=false;
@@ -118,7 +118,8 @@ function loadFile(f, transcoded = false) {
   resetCapture(); viewInfo = null;
   $('reviewRate').value='1'; $('seekNumber').value='';
   $('focusJump').checked=true;
-  mediaClock = null; fpsSource = null; fpsRequest++;
+  resetSegmentUI();
+  mediaClock = null; fpsSource = null; fpsRequest++; $('confirmFps').hidden = true;
   $('fps').value = 30;
   showFps('正在读取视频时间信息…');
   $('auto').disabled = $('estFps').disabled = $('zoomVid').disabled = true;

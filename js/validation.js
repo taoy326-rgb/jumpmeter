@@ -29,7 +29,7 @@
     $('summary').replaceChildren();
     for(const g of C.summarize(groups)){
       const card=make('section');
-      card.append(make('h2',C.modes[g.mode]+' · '+C.methods[g.method]),make('small',g.version));
+      card.append(make('h2',C.modes[g.mode]+' · '+protocolLabel(g.protocol)+' · '+C.methods[g.method]),make('small',g.version));
       const counts=make('p');
       counts.append(make('strong','有效配对 '+g.paired+' / '+g.references+' 次参考'),
         '　待核对 '+g.pending+'　未计入 '+g.excluded+'　漏检 '+g.missed+'　多检 '+g.extra);
@@ -49,7 +49,7 @@
     $('intro').hidden=!!groups.length;$('tools').hidden=!groups.length;
     for(const group of groups){
       const section=make('section'),bar=make('div',null,'bar'),heading=make('div');
-      heading.append(make('h2',group.name),make('small',C.modes[group.mode]+' · '+group.fps+' fps · '+group.version));
+      heading.append(make('h2',group.name),make('small',C.modes[group.mode]+' · '+protocolLabel(group.protocol)+' · '+group.fps+' fps · '+group.version));
       const label=make('label','参考方法'),method=make('select');
       for(const [key,name] of Object.entries(C.methods)){
         if(group.mode==='box_jump'&&key!=='impulse')continue;

@@ -368,20 +368,20 @@ function detectFlight() {
                         contact_gap_frames: [footTake != null ? footTake - takeoff : null, footLand != null ? footLand - landing : null] } });
   });
   // slowed-down export: the body falls k² times too slowly → recover k, fix the frame rate, analyse again
-  if (!found.length && slowLegs.length && !detectFlight.retried && fpsSource !== 'manual') {
+  if (!found.length && slowLegs.length && !detectFlight.retried && fpsSource !== 'manual' && !slowSegment) {
     const k = Math.pow(2, Math.round(Math.log2(Math.sqrt(median(slowLegs) / 0.9))));
     if (k >= 2 && k <= 32) {
       const nominal = fps(), real = snapFps(nominal * k);
       if (!mediaClock) installClock({fps:nominal}, video.duration);
       $('fps').value = real; fpsSource = 'physics';
-      showFps(`帧率 <b>${real} fps</b> · 这是慢动作导出的视频（文件标的是 ${nominal} fps，动作被放慢了约 ${k} 倍），已按重力规律自动修正`);
+      showFps(`帧率 <b>${real} fps</b> · 轨迹推测可能放慢约 ${k} 倍，文件为 ${nominal} fps。请在手动设置中核对并填写拍摄帧率`);
       detectFlight.retried = true;
       try { detectFlight(); } finally { detectFlight.retried = false; }
       return;
     }
   }
   if (!found.length) {
-    $('autoNote').textContent = F < 20 ? `视频帧率只有 ${F} fps，腾空期间只有三四帧，测不出跳跃高度。请用 60 fps 以上重新拍（最好 120 / 240 fps 慢动作）。`
+    $('autoNote').textContent = F < 20 ? `当前按 ${F} fps 计时，未能自动定位。请核对慢动作倍率，或手动标出起落帧查看参考值。`
       : '没找到明显的腾空阶段，请手动标记。' + (box ? '（当前是跳箱模式：起跳要从地面开始，起跳前双脚要在画面里）' : '');
     return;
   }

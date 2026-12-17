@@ -1,7 +1,22 @@
 // Media time indexes the decoder. Motion time measures the athlete. A uniformly
 // slowed export changes only the conversion between those two clocks.
 'use strict';
-let mediaClock = null;
+let mediaClock = null, slowSegment = null;
+// Segment bounds are frame starts [from,to). The source's presentation clock
+// always remains unchanged so that seeking and frame review still use the file.
+function setSlowSegment(from,to,factor){
+  if(!mediaClock||!Number.isInteger(from)||!Number.isInteger(to)||from<0||
+     to>totalFrames()||from>=to||!(factor>1&&factor<=32)||!Number.isFinite(factor))return false;
+  const start=mediaTimeAt(from),end=mediaTimeAt(to);
+  if(!(end>start))return false;
+  slowSegment={from,to,factor,start,end};
+  return true;
+}
+function segmentTime(t,inverse=false){
+  const {start,end,factor}=slowSegment;
+  const length=(end-start)/(inverse?factor:1);
+  return t+Math.min(length,Math.max(0,t-start))*((inverse?factor:1/factor)-1);
+}
 const playbackFps = () => mediaClock?.rate || fps();
 const motionFactor = () => mediaClock && (fpsSource === 'manual' || fpsSource === 'physics')
   ? mediaClock.rate / fps() : 1;
@@ -24,16 +39,16 @@ function mediaIndexAt(t) {
   }
   return lo + (t - times[lo]) / (times[lo+1] - times[lo]);
 }
-const motionTime = i => mediaTimeAt(i) * motionFactor();
-const motionIndex = t => mediaIndexAt(t / motionFactor());
+const motionTime = i => slowSegment ? segmentTime(mediaTimeAt(i)) : mediaTimeAt(i) * motionFactor();
+const motionIndex = t => mediaIndexAt(slowSegment ? segmentTime(t,true) : t / motionFactor());
 const timeSpan = (a,b) => motionTime(b) - motionTime(a);
 const mediaSpan = (a,b) => mediaTimeAt(b) - mediaTimeAt(a);
 const sampleInterval = i => timeSpan(i, i+1);
-const variableTiming = () => !!mediaClock?.variable && !!mediaClock?.times;
+const variableTiming = () => !!slowSegment || !!mediaClock?.variable && !!mediaClock?.times;
 function clockInfo() {
-  return { playback_fps: r1(playbackFps(),6), motion_fps: fps(), fps_source: fpsSource || 'unknown',
+  return { playback_fps: r1(playbackFps(),6), motion_fps: slowSegment ? null : fps(), slow_segment: slowSegment ? {...slowSegment}:null, fps_source: fpsSource || 'unknown',
     time_basis: mediaClock?.times ? 'presentation_timestamps' : 'uniform_fps',
-    motion_seconds_per_media_second: r1(motionFactor(),8), variable: !!mediaClock?.variable,
+    motion_seconds_per_media_second: slowSegment ? null : r1(motionFactor(),8), variable: !!mediaClock?.variable,
     frame_count: totalFrames(), fallback_reason: mediaClock?.fallback || null };
 }
 
@@ -76,6 +91,7 @@ function presentationTimes(dv, stts, ctts, timescale, frames, ticks) {
   return {times, variable: max-min > 1 && max-min > 0.001 * ticks/frames};
 }
 function installClock(r, duration) {
+  slowSegment=null;
   if (!r || !Number.isFinite(r.fps) || r.fps <= 0) { mediaClock = null; return; }
   const mismatch = r.times && duration > 0 && Math.abs(r.times.at(-1)-duration) > Math.max(2/r.fps,0.05);
   const fallback = mismatch ? '文件时长与显示时间表不符' : r.fallback;

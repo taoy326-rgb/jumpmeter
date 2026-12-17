@@ -166,7 +166,7 @@ $('exportJSON').onclick = () => {
 $('exportCSV').onclick = () => {
   if (!hasResults()) return;
   const rep = buildReport(false);
-  const cols = [['跳次', j => j.index], ['跳跃高度_cm', j => j.jump_height_cm], ['滞空时间_ms', j => j.flight_time_ms],
+  const cols = [['跳次', j => j.index], ['专项',()=>protocolLabel(rep.protocol)], ['测量定义',()=>definitionNames[rep.protocol.definition]], ['跳跃高度_cm', j => j.jump_height_cm], ['滞空时间_ms', j => j.flight_time_ms],
     ['计入统计', j => j.eligible ? '是' : '否'], ['未计入原因', j => j.exclusion_reason],
     ['原始估算_cm', j => j.raw_estimate_cm], ['可信度', j => j.confidence?.level],
     ['起跳帧', j => j.takeoff_frame], ['最高点帧', j => j.apex_frame], ['落地帧', j => j.landing_frame], ['起跳时间_s', j => j.takeoff_time_s],
@@ -258,9 +258,10 @@ function updateJumpNav() {
 }
 // measuring mode: 原地纵跳 / 跳箱. Switching re-runs the detection on the pose data already analysed (no re-scan).
 function setModeUI() {
+  updateProtocol();
   const box = isBoxMode();
   document.body.classList.toggle('box-mode', box);
-  $('modeNote').innerHTML = box ? '从<b>地面</b>起跳、落在<b>箱子</b>上。请从正侧面固定拍摄，镜头与髋部等高。优先按全身重心的上升时间估算。' : '原地起跳、落回地面，按滞空时间计算。';
+  $('modeNote').innerHTML = box ? '从<b>地面</b>起跳、落在<b>箱子</b>上。请从正侧面固定拍摄，镜头与髋部等高。优先按全身重心的上升时间估算。' : '按腾空时间估算，起跳和落地应等高。';
   $('markLanding').firstChild.textContent = box ? '设为落箱帧 ' : '设为落地帧 ';
   $('goLanding').firstChild.textContent = box ? '看落箱帧' : '看落地帧';
   $('markLanding').querySelector('small').textContent = box ? '把当前帧设为落箱：第一帧脚碰到箱面' : '把当前帧设为落地：第一帧脚尖碰到地面';
@@ -284,7 +285,7 @@ setModeUI();
 $('markTakeoff').onclick = () => { pauseReview(); takeoffIdx = curIdx(); compute(); drawTimeline(); render(); };
 $('markLanding').onclick = () => { pauseReview(); landingIdx = curIdx(); compute(); drawTimeline(); render(); };
 document.addEventListener('keydown', e => {
-  if ((document.body.dataset.screen && document.body.dataset.screen!=='measure') || $('mCamera')?.open) return;
+  if ($('athletes')?.open || (document.body.dataset.screen && document.body.dataset.screen!=='measure') || $('mCamera')?.open) return;
   if (runningJob || ['INPUT','TEXTAREA','SELECT'].includes(e.target.tagName) || !video.src || !$('historyPanel').hidden || e.ctrlKey || e.metaKey || e.altKey) return;
   if (e.key === ' ' && ['BUTTON','SUMMARY'].includes(e.target.tagName)) return;
   const k = e.key.toLowerCase();
@@ -303,8 +304,11 @@ function compute() {
   if (sel >= 0 && jumps[sel]) { jumps[sel].takeoff = takeoffIdx; jumps[sel].landing = landingIdx; }
   apexInfo = jumpApex(sel >= 0 ? jumps[sel] : null, takeoffIdx, landingIdx); apexIdx = apexInfo ? apexInfo.idx : null;
   const rows = jumps.map(analyseJump);
+  window.roster?.result(rows);
   measurementNotes(rows[sel]); updateCues(rows[sel]);
   syncDesk(rows); renderJumps(rows); updateJumpNav(); scheduleHistorySave();
+  $('reboundCheck').hidden=currentProtocol().type!=='DJ'||!rows[sel]?.valid;
+  $('reboundCheck').textContent=rows[sel]?.rebound_confirmed?'已确认反弹 · 撤销':'确认本跳为触地后的反弹';
   const kind = isBoxMode() ? '跳箱 · 弹跳高度' : '垂直弹跳高度';
   $('heroLabel').textContent = sel >= 0 && jumps.length > 1 ? `第 ${sel + 1} 跳 · ${kind}` : kind;
   $('check').innerHTML = ''; $('heroStatus').innerHTML = ''; ccState = null;
@@ -330,13 +334,13 @@ function compute() {
   const t = ft.t;
   if (t <= 0) { $('height').className = 'empty'; $('height').innerHTML = '<small>落地帧要在起跳帧之后</small>'; return; }
   const h = G * t * t / 8 * 100;
-  const err = (G * t / 4) * Math.max(sampleInterval(takeoffIdx),sampleInterval(landingIdx-1)) * 100;   // dh/dt · Δt, one-frame uncertainty
+
   const cc = crossCheck(t);
   $('height').className = ''; $('height').innerHTML = `${row.jump_height_cm.toFixed(1)}<small>cm</small>`;
   $('detail').innerHTML =
     `起跳帧 ${takeoffIdx} → 落地帧 ${landingIdx}（空中 ${frames} 帧）<br>` +
-    `滞空时间 ${(t * 1000).toFixed(0)} ms @ ${fps()} fps<br>` +
-    (ft.sub ? (jumps[sel]?.timing === 'foot' ? `按脚部速度插值，帧间估算` : `髋部抛物线拟合，帧间估算`) : `单帧误差约 ±${err.toFixed(1)} cm`);
+    `滞空时间 ${(t * 1000).toFixed(0)} ms · ${slowSegment ? "分段计时" : fps()+" fps"}<br>` +
+    (ft.sub ? (jumps[sel]?.timing === 'foot' ? `按脚部速度插值，帧间估算` : `髋部抛物线拟合，帧间估算`) : `按接触区间中点估算`) + comparisonHTML(row) + frameReviewHTML(row);
   renderCheck(h, cc);
   }
   if (series && sel >= 0 && jumps[sel]) {
@@ -373,8 +377,8 @@ function renderExcluded(row) {
     : ref == null ? '请重新标记，确保起跳和接触之间有腾空帧。'
     : row.suspect ? '请逐帧确认这两个标记属于同一次完整起跳。'
     : '可逐帧调整标记，高度会自动重算。';
-  $('detail').innerHTML = `<b>${row.exclusion_reason}</b><br>${tip}`;
-  const info = [`起跳帧 ${takeoffIdx} → ${isBoxMode() ? '落箱' : '落地'}帧 ${landingIdx} · ${fps()} fps`];
+  $('detail').innerHTML = `<b>${row.exclusion_reason}</b><br>${tip}` + comparisonHTML(row) + frameReviewHTML(row);
+  const info = [`起跳帧 ${takeoffIdx} → ${isBoxMode() ? '落箱' : '落地'}帧 ${landingIdx} · ${slowSegment?"分段计时":fps()+" fps"}`];
   if (row.box_jump?.ascent_time_ms != null) info.push(`起跳至最高点 ${row.box_jump.ascent_time_ms} ms`);
   else if (row.flight_time_ms != null) info.push(`腾空时间 ${row.flight_time_ms} ms`);
   if (retake) info.push('画面里的腿长变化过大，最高点判断可能有偏差。');
@@ -482,7 +486,7 @@ function computeBox() {
   $('height').innerHTML = `${b.h.toFixed(1)}<small>cm</small>`;
   $('detail').innerHTML =
     `起跳帧 ${takeoffIdx} → 最高点 → 落箱帧 ${landingIdx}<br>` +
-    `起跳到最高点 ${(b.tUp * 1000).toFixed(0)} ms @ ${fps()} fps · h = g·t²/2（${b.method === 'com' ? '按全身重心' : '按髋部'}）<br>` +
+    `起跳到最高点 ${(b.tUp * 1000).toFixed(0)} ms · ${slowSegment?"分段计时":fps()+" fps"} · h = g·t²/2（${b.method === 'com' ? '按全身重心' : '按髋部'}）<br>` +
     `起跳帧差 1 帧约 ±${b.err.toFixed(1)} cm` +
     (b.tuck != null ? `<br>落到 ${b.boxCm} cm 的箱子上，空中收腿约 ${Math.max(0, b.tuck).toFixed(0)} cm` : '');
   renderBoxCheck(b, cc);
