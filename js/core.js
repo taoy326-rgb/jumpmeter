@@ -9,7 +9,7 @@ const G = 9.80665;
 let takeoffIdx = null, landingIdx = null;
 let jumps = [], sel = -1;   // all detected / added jumps: [{takeoff, landing}], sel = index being viewed
 let series = null;        // [{idx, foot, hip, lm}] from pose analysis
-const APP_VERSION = '17.4（独立移动界面）';
+const APP_VERSION = '17.4.1（逐帧回放）';
 const BOX_SCALE_LIMIT = 1.25; // ratio of projected leg lengths, not a calibrated distance
 console.info('[JumpMeter] version', APP_VERSION);
 let landmarker = null, landmarkerUsed = false, tsBase = 0, autoRunAfterLoad = false;   // VIDEO mode needs strictly increasing timestamps
@@ -19,9 +19,11 @@ let landmarker = null, landmarkerUsed = false, tsBase = 0, autoRunAfterLoad = fa
 const isBoxMode = () => !!($('boxMode') && $('boxMode').checked);
 const fps = () => Math.max(1, parseFloat($('fps').value) || 30);
 const totalFrames = () => mediaClock?.frames ?? Math.round((video.duration || 0) * playbackFps());
-const curIdx = () => Math.max(0, Math.min(totalFrames() - 1, Math.floor(mediaIndexAt(video.currentTime) + 1e-6)));
+const frameIndexAt = t => Math.max(0, Math.min(totalFrames() - 1, Math.floor(mediaIndexAt(t) + 1e-6)));
+const curIdx = () => frameIndexAt(video.currentTime);
 
 function seekTo(idx) {
+  cancelStep();
   idx = Math.max(0, Math.min(totalFrames() - 1, idx));
   return new Promise(res => {
     const t = mediaTimeAt(idx + 0.5);             // middle of the frame avoids boundary ambiguity
@@ -128,7 +130,10 @@ function sizeStage() {
   $('cardVideo').classList.toggle('portrait', portrait);
   const body = $('vidBody');
   const availW = body.clientWidth;
-  const maxH = Math.max(270, Math.round(window.innerHeight * (vidZoom ? 0.78 : portrait ? 0.57 : 0.55)));
+  const phone = document.body.classList.contains('mobileUI');
+  const viewport = phone ? (window.visualViewport?.height || window.innerHeight) : window.innerHeight;
+  const normal = viewport * (portrait ? 0.57 : 0.55);
+  const maxH = Math.round(vidZoom ? viewport * .78 : phone ? Math.max(165, Math.min(normal, viewport - 335)) : Math.max(270, normal));
   let w = availW, h = w / ratio;
   if (h > maxH) { h = maxH; w = h * ratio; }
   Object.assign(st.style, { width: Math.round(w) + 'px', height: Math.round(h) + 'px', aspectRatio: 'auto',

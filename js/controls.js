@@ -2,16 +2,116 @@
 // 普通脚本（非 module），按 index.html 里的顺序加载，共享全局作用域；双击本地打开也能用。
 'use strict';
 // ---------- manual stepping & marking ----------
-const step = n => { video.pause(); seekTo(curIdx() + n); };
+// Keep the last requested target while Safari is still completing the previous seek.
+let pendingFrame = null, stepTimer = 0;
+function cancelStep() {
+  pendingFrame = null;
+  clearTimeout(stepTimer);
+}
+function step(n) {
+  if (!totalFrames() || runningJob || transcoding) return;
+  video.pause();
+  const target = Math.max(0, Math.min(totalFrames()-1,(pendingFrame ?? curIdx()) + n));
+  cancelStep();
+  pendingFrame = target;
+  const locate = retry => {
+    const start = mediaTimeAt(target), end = Math.min(video.duration,mediaTimeAt(target+1));
+    stepTimer = setTimeout(() => {
+      if (pendingFrame !== target) return;
+      if (!video.seeking && curIdx() === target) { cancelStep(); render(); return; }
+      if (!retry) locate(true);
+      else { cancelStep(); render(); playbackNotice('定位失败，请重新选择原视频。'); }
+    }, 700);
+    try { video.currentTime = start + (end-start)*(retry ? .65 : .5); }
+    catch { cancelStep(); playbackNotice('暂时无法定位，请等视频载入。'); }
+  };
+  playbackNotice('');
+  locate(false);
+}
+video.addEventListener('seeked', () => {
+  if (pendingFrame === curIdx() && !video.seeking) cancelStep();
+});
+video.addEventListener('emptied',cancelStep);
+function playbackNotice(text) {
+  let note = $('playNotice');
+  if (!note && text) {
+    note = document.createElement('div');
+    note.id = 'playNotice';
+    note.setAttribute('role','status');
+    note.className = 'note';
+    $('play').closest('.toolbar').after(note);
+  }
+  if (note) { note.hidden = !text; note.textContent = text; }
+}
 $('prev').onclick = () => step(-1); $('next').onclick = () => step(1);
 $('prev10').onclick = () => step(-10); $('next10').onclick = () => step(10);
-$('play').onclick = () => video.paused ? video.play() : video.pause();
+$('play').onclick = () => {
+  if (!video.duration || runningJob || transcoding) return;
+  cancelStep();
+  if (!video.paused) { video.pause(); return; }
+  playbackNotice('');
+  video.playsInline = true;
+  video.muted = true;
+  if (video.ended || curIdx() === totalFrames()-1) video.currentTime = 0;
+  // Stay within the tap's user activation, even when a seek is pending.
+  video.play().catch(err => {
+    syncPlay();
+    if (err.name !== 'AbortError') playbackNotice('浏览器未能播放。请再点一次画面，或重新导入原视频。');
+  });
+};
+// A second touch target, without stealing foot or plane calibration taps.
+video.addEventListener('click', e => {
+  if (document.body.classList.contains('mobileUI') && !e.defaultPrevented &&
+      !drawingPlane && !$('footPanel').open && !runningJob && !transcoding) $('play').click();
+});
 // precise controls: frame scrubber, big frame readout, explicit play / pause state
 let scrubbing = false;
 $('scrub').addEventListener('input', () => { scrubbing = true; video.pause(); seekTo(+$('scrub').value).then(render); });
 $('scrub').addEventListener('change', () => { scrubbing = false; });
 const syncPlay = () => { const p = !video.paused && !video.ended; $('playIcon').textContent = p ? '❚❚' : '▶'; $('playText').textContent = p ? '暂停' : '播放'; };
 video.addEventListener('play', syncPlay); video.addEventListener('pause', syncPlay); video.addEventListener('ended', syncPlay);
+
+// timeupdate may fire only four times per second. Prefer the presented frame's PTS.
+// Keep a watchdog for browsers that expose video callbacks but stop delivering them.
+let videoTick = null, screenTick = null, lastPresentation = 0, lastPainted = -1;
+function stopReview() {
+  if (videoTick != null) video.cancelVideoFrameCallback?.(videoTick);
+  if (screenTick != null) cancelAnimationFrame(screenTick);
+  videoTick = screenTick = null;
+  lastPainted = -1;
+}
+function startReview() {
+  stopReview();
+  if (video.paused || video.ended) return;
+  lastPresentation = 0;
+  function paint(t) {
+    if (video.seeking || runningJob || !Number.isFinite(t)) return;
+    const i = frameIndexAt(t);
+    if (lastPainted === i) return;
+    lastPainted = i;
+    render(t);
+  }
+  function presented(now,meta) {
+    if (video.paused || video.ended) return;
+    videoTick = video.requestVideoFrameCallback(presented);
+    lastPresentation = now;
+    paint(meta.mediaTime);
+  }
+  function fallback(now) {
+    if (video.paused || video.ended) return;
+    screenTick = requestAnimationFrame(fallback);
+    if (!lastPresentation || now-lastPresentation > Math.max(80,1500/playbackFps()/video.playbackRate)) paint(video.currentTime);
+  }
+  if (typeof video.requestVideoFrameCallback === 'function') videoTick = video.requestVideoFrameCallback(presented);
+  screenTick = requestAnimationFrame(fallback);
+}
+video.addEventListener('playing',startReview);
+video.addEventListener('emptied',()=>{stopReview();playbackNotice('');});
+for (const event of ['pause','ended']) video.addEventListener(event,()=>{
+  if (!video.paused && !video.ended) return;
+  stopReview();
+  if (!video.seeking) render();
+});
 // ---------- analysis range: null = whole video (long videos are scanned quickly first to find the jumps) ----------
 var rangeSel = null;
 function updateRangeUI() {
@@ -36,13 +136,13 @@ const onRange = which => () => {
 $('rgFrom').addEventListener('input', onRange('from'));
 $('rgTo').addEventListener('input', onRange('to'));
 $('rgReset').onclick = () => { rangeSel = null; resetCapture(); paintCapture(); updateRangeUI(); drawTimeline(); };
-function updateReadout(i) {
+function updateReadout(i, displayTime = video.currentTime) {
   updateRangeUI();
   const N = Math.max(0, totalFrames() - 1), sc = $('scrub');
   sc.disabled = !video.duration; sc.max = N;
   if (!scrubbing) sc.value = i;
   sc.style.setProperty('--p', (N ? i / N * 100 : 0) + '%');
-  $('roFrame').textContent = i; $('roTotal').textContent = N; $('roTime').textContent = video.currentTime.toFixed(3) + ' s';
+  $('roFrame').textContent = i; $('roTotal').textContent = N; $('roTime').textContent = displayTime.toFixed(3) + ' s';
   $('roTag').textContent = i === takeoffIdx ? '起跳帧' : i === landingIdx ? (isBoxMode() ? '落箱帧' : '落地帧') : i === apexIdx ? '最高点'
     : (takeoffIdx != null && landingIdx != null && i > takeoffIdx && i < landingIdx) ? '空中' : '';
 }
