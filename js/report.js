@@ -11,13 +11,13 @@ function jointAngle(lm, a, b, c) {                 // angle at b, in degrees, us
 }
 function postureAt(idx) {
   const p = lmAt(idx);
-  if (!p) return null;
+  if (!p || p.partialPose) return null; // archived tracks can lack true shoulder and hip coordinates
   const lm = p.lm;
   const kneeL = jointAngle(lm, 23, 25, 27), kneeR = jointAngle(lm, 24, 26, 28);
   const hipL = jointAngle(lm, 11, 23, 25), hipR = jointAngle(lm, 12, 24, 26);
   const ankleL = jointAngle(lm, 25, 27, 31), ankleR = jointAngle(lm, 26, 28, 32);
   return {
-    frame: idx, time_s: r1(idx / fps(), 3),
+    frame: idx, time_s: r1(motionTime(idx), 3),
     knee_angle_deg: { left: r1(kneeL), right: r1(kneeR), diff: r1(Math.abs(kneeL - kneeR)) },
     hip_angle_deg: { left: r1(hipL), right: r1(hipR) },
     ankle_angle_deg: { left: r1(ankleL), right: r1(ankleR) },
@@ -33,12 +33,17 @@ function analyseJump(j, i) {
   const ok = cc && !cc.reason;
   const out = {
     index: i + 1, valid: true,
-    jump_height_cm: r1(jumpHeight(j)),
+    jump_height_cm: r1(box ? bc?.h : jumpHeight(j)),
     takeoff_frame: j.takeoff, landing_frame: j.landing,
-    takeoff_time_s: r1(j.takeoff / F, 3), landing_time_s: r1(j.landing / F, 3),
+    takeoff_time_s: r1(motionTime(j.takeoff), 3), landing_time_s: r1(motionTime(j.landing), 3),
     ...(ap => ap ? { apex_frame: ap.idx, apex_time_s: r1(ap.t, 3), apex_method: { parabola: 'flight-parabola vertex (sub-frame)', fit: 'parabola refit between edited marks', highest: 'highest tracked frame', mid: 'middle of the flight' }[ap.src] } : {})(jumpApex(j)),
+    media_takeoff_s: r1(mediaTimeAt(j.takeoff),6), media_landing_s: r1(mediaTimeAt(j.landing),6),
+    com_check: box?null:comCheck(j,ft),
+    foot_candidates: contactCues(j),
+    contact_window: !box && j.landing>j.takeoff+1 ? {...contactWindow(j.takeoff,j.landing),
+      fallback:!!ft.fallback, interpolated_cm:ft.fallback?r1(G*ft.interpolated**2*100/8):null} : null,
     flight_time_ms: r1(ft.t * 1000, 0),
-    timing_method: box ? (bc && bc.subTake ? 'box jump: ascent time, foot-speed take-off (sub-frame) to hip-parabola apex' : 'box jump: ascent time, take-off frame mark to apex') : ft.sub ? (j.timing === 'foot' ? 'foot-speed interpolation (sub-frame)' : 'hip-parabola fit (sub-frame)') : 'frame marks',
+    timing_method: box ? (bc ? 'box jump: ' + (bc.subTake ? 'sub-frame take-off' : 'take-off mark') + ' to ' + (bc.method === 'com' ? 'whole-body CoM apex' : 'hip apex') : 'box jump: unavailable') : ft.sub ? (j.timing === 'foot' ? 'foot-speed interpolation (sub-frame)' : 'hip-parabola fit (sub-frame)') : ft.fallback ? 'contact midpoint (non-side view)' : 'frame marks',
     detection: j.method === 'parabola' ? 'auto (hip parabola)' : (j.auto ? 'auto' : 'manual / foot threshold'),
     edited_by_user: !!(j.auto && (j.auto.takeoff !== j.takeoff || j.auto.landing !== j.landing)),
     methods_cm: box ? {
@@ -53,12 +58,12 @@ function analyseJump(j, i) {
       toe_apex_height: ok ? r1(cc.toeCm) : null,
     },
     scale_source: ok ? cc.scaleSrc : null,
-    one_frame_uncertainty_cm: box ? (bc ? r1(bc.err) : null) : r1((G * ft.t / 4) * (1 / F) * 100),
+    one_frame_uncertainty_cm: box ? (bc ? r1(bc.err) : null) : r1((G * ft.t / 4) * Math.max(sampleInterval(j.takeoff),sampleInterval(j.landing-1)) * 100),
   };
-  if (box) out.box_jump = { box_height_cm_entered: parseFloat($('boxH').value) || null, implied_leg_tuck_cm: bc && bc.tuck != null ? r1(bc.tuck) : null, camera_distance_change: bc && bc.depth != null ? r1(bc.depth, 2) : null,
+  if (box) out.box_jump = { plane_check:planeReview(j,bc), bad_angle: !!bc?.badAngle, box_height_cm_entered: parseFloat($('boxH').value) || null, implied_leg_tuck_cm: bc && bc.tuck != null ? r1(bc.tuck) : null, camera_distance_change: bc && bc.depth != null ? r1(bc.depth, 2) : null,
                             ascent_time_ms: bc && bc.tUp ? r1(bc.tUp * 1000, 0) : null, landed_on_box: j.box ? j.box.onBox : null,
                             box_height_cm_est: ok && cc.boxCm != null && !cc.frontal ? r1(cc.boxCm, 0) : null,
-                            note: 'landing is on the box, so flight_time_ms is time to box contact and is not used for the height' };
+                            note: 'flight_time_ms is time to box contact. Only ascent can be scored. A same_time_vertical reference assumes level ground.' };
   if (ok) {
     // hip rise tracks the centre of mass; toe height is inflated whenever the legs tuck in the air → second choice
     const ref = box ? (bc ? bc.h : null) : cc.corrected ?? rawCm, other = box && bc ? bc.asc : cc.hipRise ?? cc.toeCm, diff = other - ref;
@@ -76,9 +81,9 @@ function analyseJump(j, i) {
     const absorb = box ? null : after.reduce((b, p) => (!b || p.hip > b.hip) ? p : b, null);
     out.phases = {
       countermovement_depth_cm: deep ? r1((deep.hip - stand) * s) : null,
-      lowest_point_to_takeoff_s: deep ? r1((j.takeoff - deep.idx) / F, 3) : null,
+      lowest_point_to_takeoff_s: deep ? r1(timeSpan(deep.idx,j.takeoff), 3) : null,
       landing_absorption_depth_cm: absorb ? r1((absorb.hip - stand) * s) : null,
-      landing_to_lowest_point_s: absorb ? r1((absorb.idx - j.landing) / F, 3) : null,
+      landing_to_lowest_point_s: absorb ? r1(timeSpan(j.landing,absorb.idx), 3) : null,
     };
     out.posture = {
       countermovement_lowest: deep ? postureAt(deep.idx) : null,
@@ -98,18 +103,17 @@ function analyseJump(j, i) {
     else warnings.push('其他测量方法和滞空时间法相差较大，结果仅供参考，建议逐帧核对起跳和落地帧');
   }
   if (viewInfo && viewInfo.signal === 'foot') warnings.push('画面里髋部不完整，只能用脚部轨迹计算，动作分析和部分校验不可用');
-  const angleFree = !!(box && bc && !bc.badAngle);   // timing only; fine unless the jumper moves toward / away from the camera
-  if (box && bc && bc.badAngle) warnings.push(`拍摄角度不合适：跳的过程中离镜头的距离变了约 ${((bc.depth - 1) * 100).toFixed(0)}%，透视会让结果明显偏低。请从侧面、髋部高度、离 2–3 米拍`);
-  if (box && bc && bc.tuck != null && (bc.tuck < -10 || bc.tuck > 60)) warnings.push(`按这个结果，落到 ${bc.boxCm} cm 的箱子上需要收腿 ${bc.tuck.toFixed(0)} cm，不太合理：请逐帧核对起跳帧、帧率和箱子高度`);
+  const angleFree = !!(box && bc && bc.depth!=null && !bc.badAngle);
+  if (box && bc && !bc.badAngle && bc.tuck != null && (bc.tuck < -10 || bc.tuck > 60)) warnings.push(`按这个结果，落到 ${bc.boxCm} cm 的箱子上需要收腿 ${bc.tuck.toFixed(0)} cm，不太合理：请逐帧核对起跳帧、帧率和箱子高度`);
   if (viewInfo && viewInfo.frontal && !angleFree) warnings.push('看起来是正面或背面拍摄：人前后移动会影响高度，侧面拍摄最准');
   if (!box && ok && !cc.frontal && cc.dCm != null && Math.abs(cc.dCm) > 25) problems.push('落地时髋部比起跳时低太多，可能不是一次完整的起跳和落地');
   const lh = out.posture?.landing_contact?.hip_angle_deg;
-  if (!box && lh && Math.min(lh.left, lh.right) < 60) problems.push('落地瞬间身体严重前屈（髋角过小）');
+  if (!box && !viewInfo?.frontal && lh && Math.min(lh.left, lh.right) < 60) problems.push('落地瞬间身体严重前屈（髋角过小）');
   if (!(viewInfo && viewInfo.frontal) && out.phases?.landing_absorption_depth_cm != null && out.phases.landing_absorption_depth_cm < -2) problems.push('落地后髋部反而高于站立高度');
   const ptk = out.phases?.lowest_point_to_takeoff_s;
   if (box && bc && F < 50 && bc.err >= 2) warnings.push(`帧率只有 ${F} fps：跳箱模式下起跳差 1 帧，高度大约差 ${bc.err.toFixed(0)} cm。请用 60 fps 以上拍（最好 120 / 240 fps 慢动作）`);
   if (ptk != null && ptk < 0.15) warnings.push('从下蹲最低点到起跳不到 0.15 秒，快得不正常，可能帧率不对或起跳帧有误');
-  if ((out.jump_height_cm || 0) > 120) problems.push('跳跃高度超过 120 cm，超出人类纪录水平，起跳/落地帧或帧率一定有误');
+  if ((out.jump_height_cm || 0) > 120) problems.push('估算超过 120 cm，请检查帧率和起落帧是否正确');
   else if ((out.jump_height_cm || 0) > 80) warnings.push('跳跃高度超过 80 cm，远超常人水平，请核对帧率和起跳/落地帧');
   const ck = out.posture?.countermovement_lowest?.knee_angle_deg, depth = out.phases?.countermovement_depth_cm;
   if (ck && depth != null && (ck.left + ck.right) / 2 > 160 && depth > 20)
@@ -117,13 +121,92 @@ function analyseJump(j, i) {
   out.suspect = problems.length > 0;
   out.problems = problems; out.warnings = warnings;
   out.confidence = jumpConfidence(j, out, angleFree ? bc : null);
-  return out;
+  return scoreJump(out);
+}
+
+// One decision for UI, current exports and old history. A valid pair of marks
+// can identify a jump even when its height is not fit for comparison.
+function scoreJump(row) {
+  const raw = row.raw_estimate_cm ?? row.jump_height_cm;
+  const box = row.box_jump;
+  const badAngle = box && (box.bad_angle ?? (box.camera_distance_change > BOX_SCALE_LIMIT));
+  let status = 'accepted', reason = '';
+  if (badAngle) {
+    status = 'retake';
+    reason = '机位不合适，透视变化过大';
+  } else if (!Number.isFinite(raw) || raw <= 0 || row.valid === false) {
+    status = 'unavailable';
+    reason = '没有可用的高度数据';
+  } else if (row.suspect || row.problems?.length) {
+    status = 'review';
+    reason = row.problems?.[0] || '起落帧需要复核';
+  } else if (row.confidence?.level === '低') {
+    status = 'review';
+    reason = '可信度低，请核对起落帧和拍摄帧率';
+  }
+  const eligible = status === 'accepted';
+  // A reference is display-only. Never read it back into raw or an accepted score.
+  // Raised landing with no measured apex: the clock can only give an equivalent
+  // flat-ground flight, not the actual rise. Keep this distinct even on restore.
+  let reference = null, kind = null;
+  if (!eligible && row.valid !== false) {
+    if (Number.isFinite(raw) && raw > 0) {
+      reference = raw;
+      kind = box ? 'box_ascent' : 'vertical';
+    } else if (box && raw == null && row.landing_frame > row.takeoff_frame + 1 &&
+               Number.isFinite(row.flight_time_ms) && row.flight_time_ms > 0) {
+      const equivalent = r1(G * (row.flight_time_ms / 1000) ** 2 * 100 / 8);
+      if (equivalent > 0) {
+        reference = equivalent;
+        kind = 'same_time_vertical';
+        reason = '未识别到跳箱最高点，只能按相同腾空时间换算原地纵跳高度';
+      }
+    }
+  }
+  const result = { ...row, status, eligible, exclusion_reason: reason || null,
+    reference_height_cm: reference, reference_kind: kind,
+    raw_estimate_cm: Number.isFinite(raw) ? raw : null, jump_height_cm: eligible ? raw : null };
+  if (badAngle) {
+    // Older reports contain an unverified lower-bound claim in their warnings.
+    result.warnings = [...(row.warnings || []).filter(s => !s.startsWith('拍摄角度：')),
+      '拍摄角度：画面中的腿长变化过大，无法可靠估计高度。请固定相机从正侧面重拍。'];
+    result.confidence = { ...row.confidence, level: '低', score: Math.min(1, row.confidence?.score ?? 1) };
+    result.box_jump = { ...box, bad_angle: true, implied_leg_tuck_cm: null };
+  }
+  return result;
+}
+
+function referenceLabel(row) {
+  if (row.reference_height_cm == null) return '';
+  return row.reference_kind === 'same_time_vertical' ? '等时纵跳换算' : '仅供参考';
+}
+
+function summarizeJumps(rows) {
+  const accepted = rows.filter(j => j.eligible);
+  // Statistics use the midpoint of the two central values for an even count.
+  // Keep the signal-processing median in the detector unchanged.
+  const heights = accepted.map(j => j.jump_height_cm).sort((a, b) => a - b);
+  const mid = Math.floor(heights.length / 2);
+  const best = accepted.reduce((b, j) => (!b || j.jump_height_cm > b.jump_height_cm) ? j : b, null);
+  return {
+    jumps_detected: rows.length,
+    jumps_included: heights.length,
+    jumps_excluded: rows.length - heights.length,
+    suspect_jumps_excluded: rows.filter(j => j.suspect).length,
+    best_jump_index: best?.index ?? null,
+    best_jump_cm: best?.jump_height_cm ?? null,
+    mean_jump_cm: heights.length ? r1(heights.reduce((sum, h) => sum + h, 0) / heights.length) : null,
+    median_jump_cm: heights.length ? r1((heights[mid] + heights[Math.floor((heights.length - 1) / 2)]) / 2) : null,
+    note: 'Only eligible jumps count. Never rank reference_height_cm or raw_estimate_cm. same_time_vertical is a flat-ground equivalent, not the height of a box jump.'
+  };
 }
 // how much to trust one jump: 高 / 中 / 低, with the reasons that lowered it
 function jumpConfidence(j, out, boxh = null) {
   let score = 3; const why = [];
   const down = (n, r) => { score -= n; why.push(r); };
   const fit = j.fit, F = fps();
+  if (mediaClock?.fallback) down(2, '逐帧时间不可用，帧率仅供参考');
+  if (currentFile && !fpsSource) down(2, '尚未确认拍摄帧率');
   if (out.suspect) { score = 0; why.push('有可疑问题'); }
   if (fit && !out.edited_by_user) {
     if (fit.frames < Math.max(5, 0.2 * F * (out.flight_time_ms / 1000))) down(1, '空中可用的帧太少');
@@ -133,13 +216,15 @@ function jumpConfidence(j, out, boxh = null) {
     const lr = j.signal === 'foot' ? [0.55, fr ? 1.8 : 1.35] : [0.65, fr ? 1.65 : 1.2];
     if (!boxh && (fit.leg_m < lr[0] || fit.leg_m > lr[1])) down(1, '按重力换算出的腿长不太合理（帧率或视角可能有问题）');
     if (fit.loose_foot) down(1, '起跳或落地瞬间脚部识别不清（太靠近画面边缘）');
-    if (!fit.sub_frame) down(1, '起跳/落地只能精确到整帧');
+    // DESIGN (Dec 2026): CMJ foot timing is interpolated, but does not earn the hip-fit confidence point.
+    if (!out.box_jump && fit.timing === 'foot') down(1, out.contact_window?.fallback?'非侧面脚速插值未采用，改用接触区间中点':'按脚部速度插值，未用髋部拟合确定接触时间');
+    else if (!fit.sub_frame) down(1, '起跳/落地只能精确到整帧');
   } else if (!j.auto) down(1, '手动标记，没有轨迹拟合可参考');
   if (j.signal === 'foot' || (viewInfo && viewInfo.signal === 'foot')) down(1, '只看到脚部');
   if (viewInfo && viewInfo.frontal && !boxh) down(1, '非侧面拍摄');
   if (out.cross_check && !out.cross_check.agrees && !out.cross_check.reference_only && !boxh) down(1, '两种方法结果不一致');
   if (F < 50 && !(boxh && boxh.err < 2)) down(1, `帧率只有 ${F} fps，单帧误差较大`);
-  if (out.box_jump && out.box_jump.camera_distance_change != null && out.box_jump.camera_distance_change > 1.25) { score = Math.min(score, 1); why.push('拍摄时离镜头远近变化大，透视误差大'); }
+  if (out.box_jump?.bad_angle) { score = Math.min(score, 1); why.push('画面中的腿长变化大，存在透视误差'); }
   const level = score >= 3 ? '高' : score >= 2 ? '中' : '低';
   return { level, score: Math.max(0, score), reasons: why, fit: fit || null };
 }
@@ -147,35 +232,30 @@ function buildReport(includeTrajectory = true) {
   const F = fps(), stature = parseFloat($('stature').value);
   const list = jumps.length ? jumps : (takeoffIdx != null && landingIdx != null ? [{ takeoff: takeoffIdx, landing: landingIdx }] : []);
   const res = list.map(analyseJump).filter(x => x.valid);
-  const usable = res.filter(x => !x.suspect);
-  const best = usable.reduce((b, x) => (!b || (x.jump_height_cm ?? -1) > (b.jump_height_cm ?? -1)) ? x : b, null);
   const report = {
     app: 'JumpMeter prototype', app_version: APP_VERSION, generated_at: new Date().toISOString(),
     video: { file: currentFile ? currentFile.name : null, width: video.videoWidth || null, height: video.videoHeight || null,
              duration_s: r1(video.duration, 2), fps: F, transcoded_in_browser: !!isTranscoded },
+    timing: clockInfo(),
+    lens_review:lensProfile,
+    reference_plane:isBoxMode()&&plane?{frame:plane.frame,height_cm:plane.cm,corners:plane.corners}:null,
+    capture_review: captureReview ? { ...captureReview, advice:captureHints(captureReview,F,isBoxMode(),!!fpsSource,mediaClock?.fallback) } : null,
     subject: { height_cm: stature > 0 ? stature : null },
     mode: isBoxMode() ? 'box_jump' : 'vertical_jump',
-    method_notes: isBoxMode() ? 'Box jump mode: take-off from the floor, landing on a raised box, so flight time is not used. Jump height h = g·t_up²/2, t_up = time from toe-off to the apex of the hip parabola (equivalent to a vertical jump height); cross-checked with the hip rise (take-off frame → highest hip point) times the scale. Pose: MediaPipe Pose Landmarker. Joint angles are 2D, from the camera view.' : 'Jump height h = g·t²/8 from flight time. Takeoff mark = last frame on the ground, landing mark = first frame back on the ground. Pose: MediaPipe Pose Landmarker. Joint angles are 2D, from the camera view.',
-    summary: {
-      jumps_detected: res.length,
-      suspect_jumps_excluded: res.length - usable.length,
-      best_jump_cm: best ? best.jump_height_cm : null,
-      mean_jump_cm: usable.length ? r1(usable.reduce((a, x) => a + (x.jump_height_cm || 0), 0) / usable.length) : null,
-      median_jump_cm: usable.length ? r1(median(usable.map(x => x.jump_height_cm || 0))) : null,
-      note: 'best/mean use only jumps without problems; see each jump\'s problems and warnings',
-    },
+    method_notes: isBoxMode() ? 'Box jump mode: take-off from the floor, landing on a raised box, so flight time is not used. Jump height h = g·t_up²/2, t_up = time from toe-off to the whole-body CoM apex (hip fallback); checked against the hip rise (take-off frame → highest hip point) times the scale. Pose: MediaPipe Pose Landmarker. Joint angles are 2D, from the camera view.' : 'Jump height h = g·t²/8 from flight time. Takeoff mark = last frame on the ground, landing mark = first frame back on the ground. Pose: MediaPipe Pose Landmarker. Joint angles are 2D, from the camera view.',
+    summary: summarizeJumps(res),
     jumps: res,
   };
   if (includeTrajectory && series) {
     // full per-frame trajectory (no downsampling) so the detection can be replayed offline
     const L = (p, i, a) => p.lm && p.lm[i] ? r1(p.lm[i][a], 4) : null;
     report.trajectory = {
-      note: 'y values in normalized image units (0 = top, 1 = bottom of frame); smaller = higher. x likewise (0 = left). One row per analysed frame.',
+      note: 'y values in normalized image units (0 = top, 1 = bottom of frame); smaller = higher. x likewise (0 = left). time_s is motion time, media_time_s is the playback timestamp. One row per analysed frame.',
       fps: F, frame_step: 1,
       columns: ['frame', 'time_s', 'hip_y', 'lowest_foot_y', 'vis_hip', 'vis_foot',
-                'knee_l_y', 'knee_r_y', 'ankle_l_y', 'ankle_r_y', 'ankle_l_x', 'ankle_r_x', 'toe_l_y', 'toe_r_y', 'heel_l_y', 'heel_r_y'],
-      frames: series.map(p => [p.idx, r1(p.idx / F, 4), r1(p.hip, 4), r1(p.foot, 4), r1(p.visHip, 3), r1(p.visFoot, 3),
-        L(p, 25, 'y'), L(p, 26, 'y'), L(p, 27, 'y'), L(p, 28, 'y'), L(p, 27, 'x'), L(p, 28, 'x'), L(p, 31, 'y'), L(p, 32, 'y'), L(p, 29, 'y'), L(p, 30, 'y')]),
+                'knee_l_y', 'knee_r_y', 'ankle_l_y', 'ankle_r_y', 'ankle_l_x', 'ankle_r_x', 'toe_l_y', 'toe_r_y', 'heel_l_y', 'heel_r_y', 'media_time_s'],
+      frames: series.map(p => [p.idx, r1(motionTime(p.idx), 6), r1(p.hip, 4), r1(p.foot, 4), r1(p.visHip, 3), r1(p.visFoot, 3),
+        L(p, 25, 'y'), L(p, 26, 'y'), L(p, 27, 'y'), L(p, 28, 'y'), L(p, 27, 'x'), L(p, 28, 'x'), L(p, 31, 'y'), L(p, 32, 'y'), L(p, 29, 'y'), L(p, 30, 'y'), r1(mediaTimeAt(p.idx),6)]),
     };
   }
   report.view = viewInfo;
@@ -189,6 +269,7 @@ function aiPrompt() {
 
 受试者信息（请补充）：性别：___　年龄：___　体重：___ kg　运动项目 / 训练水平：___
 
+只对 eligible 为 true 的跳次评价成绩。未计入的跳次请列出 reference_height_cm 并注明“仅供参考，不计入成绩”和原因。same_time_vertical 只代表相同腾空时间的原地纵跳换算值，不能当成跳箱高度。参考值和 raw_estimate_cm 均不得用于排名或作为下限。没有有效成绩时请给出复核或重拍方法，跳过评级及训练建议。
 请从以下几个方面评价：
 1. 弹跳水平：结合受试者信息，对照同人群的常模给出等级。
 2. 动作技术：下蹲深度和节奏、起跳时髋膝踝伸展、${box ? '空中收腿和落箱姿势' : '落地缓冲'}、左右对称性。

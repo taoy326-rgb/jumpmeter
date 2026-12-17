@@ -10,13 +10,14 @@
 async function mp4FrameRate(file) {
   const read = async (o, n) => new DataView(await file.slice(o, Math.min(file.size, o + n)).arrayBuffer());
   const typeAt = (dv, o) => String.fromCharCode(dv.getUint8(o), dv.getUint8(o + 1), dv.getUint8(o + 2), dv.getUint8(o + 3));
-  let off = 0, moov = null;
+  let off = 0, moov = null, rootHead = 8;
   for (let guard = 0; off + 8 <= file.size && guard < 10000; guard++) {
     const h = await read(off, 16);
     let size = h.getUint32(0); const type = typeAt(h, 4);
+    const header = size === 1 ? 16 : 8;
     if (size === 1) size = Number(h.getBigUint64(8)); else if (size === 0) size = file.size - off;
     if (size < 8) return null;
-    if (type === 'moov') { moov = { off, size }; break; }
+    if (type === 'moov') { moov = { off, size }; rootHead = header; break; }
     off += size;
   }
   if (!moov || moov.size > 80e6) return null;
@@ -33,7 +34,7 @@ async function mp4FrameRate(file) {
     return out;
   };
   const find = (list, t) => list.find(b => b.type === t);
-  for (const trak of boxes(8, dv.byteLength).filter(b => b.type === 'trak')) {
+  for (const trak of boxes(rootHead, dv.byteLength).filter(b => b.type === 'trak')) {
     const mdia = find(boxes(trak.start, trak.end), 'mdia'); if (!mdia) continue;
     const mk = boxes(mdia.start, mdia.end);
     const hdlr = find(mk, 'hdlr'); if (!hdlr || typeAt(dv, hdlr.start + 8) !== 'vide') continue;
@@ -50,10 +51,16 @@ async function mp4FrameRate(file) {
       if (count > modeCount && delta > 0) { modeCount = count; modeDelta = delta; }
     }
     if (!frames || !ticks) continue;
-    const avg = frames * timescale / ticks, mode = modeDelta ? timescale / modeDelta : avg;
-    // constant frame rate → the dominant frame duration is exact; variable (some Android phones) → use the average
-    const fpsV = Math.abs(mode - avg) / avg < 0.03 ? mode : avg;
-    return { fps: snapFps(fpsV), frames, variable: Math.abs(mode - avg) / avg >= 0.03 };
+    const avg = frames * timescale / ticks;
+    if (avg < 1 || avg > 1000) continue;
+    const ctts = find(boxes(stbl.start,stbl.end),'ctts');
+    const edts = find(boxes(trak.start,trak.end),'edts');
+    const edit = edts && find(boxes(edts.start,edts.end),'elst');
+    const multipleEdits = edit && dv.getUint32(edit.start+4) > 1;
+    const table = multipleEdits ? null : presentationTimes(dv,stts,ctts,timescale,frames,ticks);
+    const variable = table?.variable ?? (modeDelta > 0 && Math.abs(timescale/modeDelta-avg)/avg >= 0.03);
+    return {fps: +avg.toFixed(6), frames, variable, times:table?.times,
+      fallback: multipleEdits ? '视频含多段时间编辑' : !table ? '逐帧时间表不完整' : null};
   }
   return null;
 }
@@ -68,36 +75,73 @@ async function playbackFrameRate() {
   await seekTo(0);
   const wasMuted = video.muted; video.muted = true; video.playbackRate = 1;
   await new Promise(resolve => {
-    const done = () => { video.pause(); resolve(); };
-    const cb = (_, meta) => { times.push(meta.mediaTime); (times.length < 40 && !video.ended) ? video.requestVideoFrameCallback(cb) : done(); };
+    let doneAlready = false;
+    const done = () => { if (doneAlready) return; doneAlready = true; clearTimeout(timer); video.pause(); resolve(); };
+    const timer = setTimeout(done, 4000);
+    const cb = (_, meta) => { if (doneAlready) return; times.push(meta.mediaTime); (times.length < 40 && !video.ended) ? video.requestVideoFrameCallback(cb) : done(); };
     video.requestVideoFrameCallback(cb);
     video.play().catch(done);
-    setTimeout(done, 4000);
   });
-  video.muted = wasMuted;
+  video.muted = wasMuted; video.playbackRate=Number($('reviewRate').value)||1;
   const d = [];
   for (let i = 1; i < times.length; i++) { const x = times[i] - times[i - 1]; if (x > 0) d.push(x); }
   if (d.length < 5) return null;
   d.sort((a, b) => a - b);
   return { fps: snapFps(1 / d[0], 0.03) };   // timestamps here are only ms-precise, so snap more loosely     // smallest gap = one source frame (playback may skip frames, never adds)
 }
-let fpsSource = null;
+let fpsSource = null, fpsRequest = 0;
 function showFps(text) { const el = $('fpsStatus'); if (el) el.innerHTML = text; }
+function refreshTiming() {
+  // Reject stale sub-frame times on a rate change. Retain any deliberate frame
+  // overrides as manual marks if the automatic pass cannot reproduce them.
+  if (series?.length && jumps.some(j => j.auto)) {
+    const manual = jumps.filter(j => !j.auto || j.auto.takeoff !== j.takeoff || j.auto.landing !== j.landing);
+    const target = jumps[sel]?.takeoff;
+    jumps = []; sel = -1; takeoffIdx = landingIdx = null;
+    detectFlight();
+    for (const j of manual) {
+      const i = jumps.findIndex(a => a.auto && Math.abs(a.takeoff - (j.auto?.takeoff ?? j.takeoff)) <= 2);
+      if (i >= 0 && j.auto) Object.assign(jumps[i], {takeoff:j.takeoff, landing:j.landing});
+      else jumps.push({takeoff:j.takeoff,landing:j.landing});
+    }
+    const idx = jumps.findIndex(j => j.takeoff === target);
+    if (idx >= 0 || (jumps.length && sel < 0)) selectJump(Math.max(0,idx));
+  }
+  compute(); drawTimeline(); render(); paintCapture();
+}
 async function autoDetectFps(file) {
+  const ticket = ++fpsRequest;
+  const active = () => ticket === fpsRequest && file === currentFile;
   showFps('正在识别帧率…');
   let r = null, src = '';
   try { r = await mp4FrameRate(file); src = '从视频文件读取'; } catch (e) { console.warn('container parse failed', e); }
+  if (!active()) return;
   if (!r) { try { r = await playbackFrameRate(); src = '播放时测得'; } catch {} }
-  if (r && r.fps > 0) {
+  if (!active()) return;
+  installClock(r,video.duration);
+  if (mediaClock) {
     $('fps').value = r.fps; fpsSource = src;
-    showFps(`帧率 <b>${+(+r.fps).toFixed(2)} fps</b> · ${src}${r.variable ? '（可变帧率，取平均）' : ''}`);
+    const note = mediaClock.fallback ? ' · ' + mediaClock.fallback + '，按平均帧率估算'
+      : mediaClock.times ? (r.variable ? ' · 可变帧率，按逐帧时间戳计时' : ' · 已读取逐帧时间戳') : ' · ' + src;
+    showFps(`帧率 <b>${+r.fps.toFixed(3)} fps</b>${note}`);
   } else {
     fpsSource = null;
-    showFps('<span style="color:var(--warn)">没能自动识别帧率，请在「手动设置」里填写</span>');
+    showFps('<span style="color:var(--warn)">没有读到帧率，请在「手动设置」里填写。</span>');
   }
-  seekTo(0); compute(); drawTimeline(); render();
+  if (!series?.length) seekTo(0);
+  refreshTiming();
 }
 $('estFps').onclick = () => { if (currentFile) autoDetectFps(currentFile); };
-$('fps').addEventListener('change', () => { fpsSource = 'manual'; showFps(`帧率 <b>${fps()} fps</b> · 手动设置`); compute(); drawTimeline(); render(); });
+function setCaptureRate() {
+  const f = Number($('fps').value);
+  if (!(f >= 1 && f <= 1000)) {
+    $('fps').value = mediaClock?.rate || 30;
+    $('fpsNote').textContent = '请填写 1 至 1000 之间的有效帧率。已恢复视频帧率。';
+  } else $('fpsNote').textContent = '';
+  fpsRequest++; fpsSource = 'manual';
+  showFps(`手动拍摄帧率 <b>${fps()} fps</b> · 播放 ${+playbackFps().toFixed(3)} fps`);
+  refreshTiming();
+}
+$('fps').addEventListener('change', setCaptureRate);
 $('stature').addEventListener('input', () => compute());
 

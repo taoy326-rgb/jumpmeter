@@ -10,7 +10,8 @@ const POSE_MODELS = {
   heavy: { url: 'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_heavy/float16/1/pose_landmarker_heavy.task', name: '高精度模型', mb: 30 },
 };
 let landmarkerModel = null;
-async function getLandmarker(model = 'full', poses = 1) {
+async function getLandmarker(model = 'full', poses = 1, signal) {
+  signal?.throwIfAborted();
   const key = model + '/' + poses;
   if (landmarker && landmarkerModel === key) return landmarker;
   if (landmarker) { try { landmarker.close(); } catch {} landmarker = null; }
@@ -18,12 +19,16 @@ async function getLandmarker(model = 'full', poses = 1) {
   $('autoNote').textContent = `加载姿态识别${M.name}（首次约 ${M.mb} MB，之后会缓存）…`;
   const { FilesetResolver, PoseLandmarker } = await import('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.21/vision_bundle.mjs');
   const fileset = await FilesetResolver.forVisionTasks('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.21/wasm');
+  signal?.throwIfAborted();
   const opts = (delegate) => ({
     baseOptions: { modelAssetPath: M.url, delegate },
     runningMode: 'VIDEO', numPoses: poses,
   });
-  try { landmarker = await PoseLandmarker.createFromOptions(fileset, opts('GPU')); }
-  catch { landmarker = await PoseLandmarker.createFromOptions(fileset, opts('CPU')); }
+  let instance;
+  try { instance = await PoseLandmarker.createFromOptions(fileset, opts('GPU')); }
+  catch { signal?.throwIfAborted(); instance = await PoseLandmarker.createFromOptions(fileset, opts('CPU')); }
+  if (signal?.aborted) { instance.close(); signal.throwIfAborted(); }
+  landmarker = instance;
   landmarkerModel = key;
   return landmarker;
 }
@@ -148,6 +153,8 @@ async function poseRun(msg, post) {
   const byCts = ix.samples.map(x => x.cts).sort((p, q) => p - q), rank = new Map();
   byCts.forEach((cts, i) => rank.set(us(cts), i));
   const N = byCts.length;
+  if (rank.size !== N || (msg.sampleCount && msg.sampleCount !== N))
+    return post({type:'unsupported',reason:'视频逐帧时间表不匹配'});
   // which frames to analyse: inside the ranges ([[a, b], …], inclusive), every `step`-th frame
   const ranges = (msg.ranges && msg.ranges.length ? msg.ranges : [[0, N - 1]]).map(([p, q]) => [Math.max(0, p), Math.min(N - 1, q)]).filter(([p, q]) => q >= p);
   const need = i => ranges.some(([p, q]) => i >= p && i <= q && (i - p) % step === 0);
@@ -177,8 +184,9 @@ async function poseRun(msg, post) {
       ctx.drawImage(frame, 0, 0);
       frame.close();
       const bmp = canvas.transferToImageBitmap();
-      const r = lmk.detectForVideo(bmp, t0 + i * 1000 / fps);
-      bmp.close();
+      let r;
+      try { r = lmk.detectForVideo(bmp, t0 + (msg.usePts ? (byCts[i]-byCts[0]) * 1000 / ix.timescale : i * 1000 / fps));
+      } finally { bmp.close(); }
       const L = pickPose(r.landmarks);
       if (L) lm = L.map(p => ({ x: p.x, y: p.y, visibility: p.visibility }));
     }
@@ -198,11 +206,12 @@ async function poseRun(msg, post) {
     error: e => { decErr = e; ping(); },
   });
   dec.configure(config);
+  const readSample=sampleReader(file);
   for (let k = ks; k < ix.samples.length; k++) {      // decode order
     const smp = ix.samples[k];
     if (decErr) throw decErr;
     if (next > last) break;                          // everything wanted has been analysed
-    const data = new Uint8Array(await file.slice(smp.offset, smp.offset + smp.size).arrayBuffer());
+    const data = await readSample(smp);
     dec.decode(new EncodedVideoChunk({ type: smp.key ? 'key' : 'delta', timestamp: us(smp.cts), data }));
     while (dec.decodeQueueSize > 4 && !decErr) await new Promise(r => { wake = r; setTimeout(r, 30); });
   }
@@ -217,14 +226,15 @@ async function poseRun(msg, post) {
   post({ type: 'done' });
 }
 
-const POSE_WORKER = `${mp4Index.toString()}
+const POSE_WORKER = `${sampleReader.toString()}
+${mp4Index.toString()}
 ${poseRun.toString()}
 self.onmessage = async ({ data }) => {
   try { await poseRun(data, m => self.postMessage(m)); }
   catch (e) { self.postMessage({ type: 'error', message: String(e && e.message || e) }); }
 };`;
 function makePoseWorker() {
-  try { const u = URL.createObjectURL(new Blob([POSE_WORKER], { type: 'text/javascript' })); if (u.startsWith('blob:')) return new Worker(u); } catch {}
+  try { const u = URL.createObjectURL(new Blob([POSE_WORKER], { type: 'text/javascript' })); if (u.startsWith('blob:')) { try { return new Worker(u); } finally { URL.revokeObjectURL(u); } } } catch {}
   try { return new Worker('data:text/javascript;charset=utf-8,' + encodeURIComponent(POSE_WORKER)); } catch {}
   return null;
 }
@@ -236,11 +246,15 @@ function analyseInWorker(file, t0, opts, onPose, onInfo) {
     if (typeof OffscreenCanvas === 'undefined') return resolve({ ok: false, reason: '浏览器不支持 OffscreenCanvas' });
     const w = makePoseWorker(); if (!w) return resolve({ ok: false, reason: '无法创建后台线程' });
     let got = 0, timer = null, finished = false;
-    const end = (ok, reason = '', code = '') => { if (finished) return; finished = true; clearTimeout(timer); try { w.terminate(); } catch {} resolve({ ok, reason, code, got }); };
+    const end = (ok, reason = '', code = '') => { if (finished) return; finished = true; opts.signal?.removeEventListener('abort',abort); clearTimeout(timer); try { w.terminate(); } catch {} resolve({ ok, reason, code, got }); };
+    const abort = () => end(false,'已停止','aborted');
+    if (opts.signal?.aborted) return abort();
+    opts.signal?.addEventListener('abort',abort,{once:true});
     const arm = ms => { clearTimeout(timer); timer = setTimeout(() => { console.warn('[JumpMeter] pose worker timed out'); end(false, '后台线程长时间没有响应'); }, ms); };
     arm(120000);                                        // first model download can be slow
     w.onerror = e => { console.warn('[JumpMeter] pose worker failed', e.message || e); end(false, '后台线程出错：' + (e.message || '未知错误')); };
     w.onmessage = ({ data: m }) => {
+      if(finished)return;
       if (m.type === 'pose') { got++; arm(30000); onPose(m.i, m.lm); }
       else if (m.type === 'frames' || m.type === 'ready') { arm(120000); onInfo(m); }
       else if (m.type === 'done') end(true);
@@ -253,7 +267,7 @@ function analyseInWorker(file, t0, opts, onPose, onInfo) {
           /^decoder |^codec /.test(r) && !got ? 'codec' : '');
       }
     };
-    w.postMessage({ file, fps: fps(), t0, maxSide: opts.maxSide || 1920, ranges: opts.ranges, step: opts.step || 1, numPoses: opts.numPoses || 1,
+    w.postMessage({ file, fps: playbackFps(), usePts:!!mediaClock?.times, sampleCount:mediaClock?.frames, t0, maxSide: opts.maxSide || 1920, ranges: opts.ranges, step: opts.step || 1, numPoses: opts.numPoses || 1,
       visionBase: 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.21',
       model: (POSE_MODELS[opts.model] || POSE_MODELS.full).url });
   });
@@ -351,7 +365,10 @@ function scanQuality(frames) {
 const FINE_MODEL = 'full';
 var scanDebug = null;   // quick-pass data of the last analysis (exported in JSON)
 $('auto').onclick = async () => {
-  $('auto').disabled = true; video.pause();
+  if (runningJob || transcoding || !currentFile) return;
+  const signal = startJob('analyse'), originalFrame = curIdx();
+  const prior = {scanDebug, jumps, sel, takeoffIdx, landingIdx, viewInfo, series, captureReview};
+  let committed = false;
   const prog = $('prog'), title0 = document.title;
   let lmk = null, lmkModel = null;                    // main-thread model, only for the fallback
   try {
@@ -368,6 +385,7 @@ $('auto').onclick = async () => {
     // numPoses: 2 only for the quick scan (finds the jumper when a phantom pose steals the single slot, video 3);
     // the fine pass keeps 1 pose: with 2, the tracker's smoothing loses the tight foot track (video1: fake jump, +20 cm)
     const pass = async (ranges, step, maxSide, label, model = 'full', poses = 1) => {
+      signal.throwIfAborted();
       const out = [], todo = ranges.reduce((s, [p, q]) => s + Math.floor((q - p) / step) + 1, 0);
       prog.hidden = false; prog.max = todo; prog.value = 0;
       const onPose = (i, lm) => {
@@ -380,12 +398,13 @@ $('auto').onclick = async () => {
       const t0 = tsBase;
       let res;
       try {
-        res = await analyseInWorker(currentFile, t0, { ranges, step, maxSide, model, numPoses: poses }, onPose, m => {
+        res = await analyseInWorker(currentFile, t0, { ranges, step, maxSide, model, numPoses: poses, signal }, onPose, m => {
           if (m.type === 'frames') $('autoNote').textContent = `${label}：加载${POSE_MODELS[model].name}（首次约 ${POSE_MODELS[model].mb} MB，之后会缓存）…`;
           if (m.type === 'ready') $('autoNote').textContent = `${label}…（后台模式：可以切到别的标签页，识别会继续）· 版本 ${APP_VERSION}`;
         });
       } finally { document.title = title0; }
-      tsBase = Math.max(tsBase, t0 + N * 1000 / F + 1000);
+      tsBase = Math.max(tsBase, t0 + mediaTimeAt(N) * 1000 + 1000);
+      signal.throwIfAborted();
       if (res.ok) return { frames: out, mode: 'worker' };
       console.warn('[JumpMeter] background analysis unavailable:', res.reason);
       if (res.code === 'codec' && !isTranscoded && !transcoding && currentFile) return { transcode: res.reason };
@@ -393,31 +412,35 @@ $('auto').onclick = async () => {
       out.length = 0; prog.value = 0;
       if (!lmk || lmkModel !== model + '/' + poses) {
         if (landmarker && landmarkerUsed) { try { landmarker.close(); } catch {} landmarker = null; }
-        lmk = await getLandmarker(model, poses); lmkModel = model + '/' + poses; landmarkerUsed = true;
+        lmk = await waitForJob(getLandmarker(model, poses,signal),signal,120000); lmkModel = model + '/' + poses; landmarkerUsed = true;
       }
       const note = `${label}…（前台模式：${res.reason || '后台识别不可用'}。切到别的标签页会暂停，切回来自动继续）· 版本 ${APP_VERSION}`;
       $('autoNote').textContent = note;
       const waitVisible = () => !document.hidden ? Promise.resolve() : new Promise(r => {
         $('autoNote').textContent = `页面在后台，识别已暂停（${Math.round(100 * out.length / todo)}%）。切回本页会自动继续。`;
         document.title = '⏸ 识别已暂停 · ' + title0;
-        const h = () => { if (!document.hidden) { document.removeEventListener('visibilitychange', h); $('autoNote').textContent = note; r(); } };
+        const detach = () => document.removeEventListener('visibilitychange', h);
+        const h = () => { if (!document.hidden) { detach(); signal.removeEventListener('abort',detach); $('autoNote').textContent = note; r(); } };
+        signal.addEventListener('abort',detach,{once:true});
         document.addEventListener('visibilitychange', h);
       });
       const seekReliable = async i => {
-        for (;;) {
-          await waitVisible();
-          const ok = await Promise.race([seekTo(i).then(() => true), new Promise(r => setTimeout(() => r(false), 3000))]);
+        for (let retries=0;retries<3;retries++) {
+          signal.throwIfAborted();
+          if (document.hidden) await waitForJob(waitVisible(),signal,3600000);
+          const ok = await waitForJob(seekTo(i).then(()=>true),signal,3000).catch(e=>{signal.throwIfAborted();return false;});
           if (ok && !document.hidden) return;
           if (!ok) { try { video.currentTime = 0; await new Promise(r => setTimeout(r, 50)); } catch {} }
         }
+        throw Error('定位视频帧失败，请检查文件或缩短分析区间');
       };
       const list = []; for (const [p, q] of ranges) for (let i = p; i <= q; i += step) list.push(i);
       let lastTs = -Infinity;
       try {
         for (let n = 0; n < list.length; n++) {
           const i = list[n];
-          await seekReliable(i);
-          const ts = Math.max(tsBase + i * 1000 / F, lastTs + 1); lastTs = ts;
+          await seekReliable(i); signal.throwIfAborted();
+          const ts = Math.max(tsBase + mediaTimeAt(i) * 1000, lastTs + 1); lastTs = ts;
           const r = lmk.detectForVideo(video, ts);
           if (document.hidden) { n--; continue; }     // went to the background mid-frame: redo this frame
           out.push({ idx: i, lm: pickPoseMain(r.landmarks) }); prog.value = out.length;
@@ -429,13 +452,13 @@ $('auto').onclick = async () => {
     };
     const toTranscode = reason => {
       // the <video> can play it but WebCodecs can't: convert once to H.264 (in a worker too), then start again
-      prog.hidden = true; series = null; autoRunAfterLoad = true;
+      prog.hidden = true; autoRunAfterLoad = true;
       transcode(currentFile, reason + '；为了能在后台识别，先转成 H.264，转完会自动开始识别，期间可以切到别的页面');
     };
 
     // which frames get the full analysis
     let ranges, scope, quality = null; scanDebug = null;
-    if (rangeSel) { ranges = [rangeSel]; scope = `只分析了框选的 ${((rangeSel[1] - rangeSel[0] + 1) / F).toFixed(1)} 秒`; }
+    if (rangeSel) { ranges = [rangeSel]; scope = `只分析了框选的 ${mediaSpan(rangeSel[0],rangeSel[1]+1).toFixed(1)} 秒`; }
     else if (N <= 10 * F) { ranges = [[0, N - 1]]; scope = ''; }
     else {
       const c = await pass([[0, N - 1]], Math.max(1, Math.round(F / 10)), 640, '第 1 步：轻量模型快速扫一遍整段视频', 'lite', 2);
@@ -455,7 +478,7 @@ $('auto').onclick = async () => {
       if (!ranges.length) {
         // the quick pass saw (almost) nobody at low resolution: analyse the video in full if it's not huge
         if (N > 2 * MAX) {
-          prog.hidden = true; series = null;
+          prog.hidden = true;
           $('autoNote').textContent = '快速扫描没有在画面里识别到人。请拖动视频下方的“分析区间”，框出起跳前后几秒，再点自动识别。';
           return;
         }
@@ -464,7 +487,7 @@ $('auto').onclick = async () => {
       } else {
         ({ kept: ranges, dropped } = limitWindows(ranges, AUTO_MAX));
         if (scanDebug) scanDebug.fine_ranges = ranges.map(w => [w[0], w[1]]);
-        const secs = ranges.reduce((s, [p, q]) => s + q - p + 1, 0) / F;
+        const secs = ranges.reduce((s, [p, q]) => s + mediaSpan(p,q+1), 0);
         scope = `视频较长，先快速扫描找到 ${ranges.length + dropped} 个疑似起跳的片段` +
           (dropped ? `，逐帧分析了最明显的 ${ranges.length} 个（共 ${secs.toFixed(1)} 秒）` : `（共 ${secs.toFixed(1)} 秒），只对这些片段逐帧分析`) +
           '；漏了的话可以拖动“分析区间”框选后再识别';
@@ -497,6 +520,9 @@ $('auto').onclick = async () => {
       }
     }
     if (scanDebug) scanDebug.phantom_retry = retried;
+    signal.throwIfAborted();
+    jumps=[]; sel=-1; takeoffIdx=landingIdx=null; viewInfo=null;
+    reviewPose(f.frames, 'analysis');
     series = [];
     for (const { idx: i, lm } of f.frames.sort((p, q) => p.idx - q.idx)) {
       if (lm) {
@@ -505,7 +531,7 @@ $('auto').onclick = async () => {
         const hip = (lm[23].y + lm[24].y) / 2;
         const visHip = Math.min(lm[23].visibility ?? 1, lm[24].visibility ?? 1);
         const visFoot = Math.min(...[29, 30, 31, 32].map(k => lm[k].visibility ?? 1));
-        series.push({ idx: i, foot, hip, vis: Math.min(visHip, visFoot), visHip, visFoot, lm: lm.map(p => ({ x: p.x, y: p.y })) });
+        series.push({ idx: i, foot, hip, vis: Math.min(visHip, visFoot), visHip, visFoot, lm: lm.map(p => ({ x: p.x, y: p.y, visibility:p.visibility })) });
       } else series.push({ idx: i, foot: null, hip: null, lm: null });
     }
     prog.hidden = true;
@@ -521,17 +547,35 @@ $('auto').onclick = async () => {
       if ($('autoNote').textContent === pending)
         $('autoNote').textContent = `分析完成但没有得到结果（${posed} / ${n} 帧识别到人体）。请用逐帧按钮手动标记，或导出 JSON 发给开发者排查。`;
     }
+    committed = jumps.length > 0 || !prior.jumps.length;
+    if (!jumps.length && committed) compute();
     if (scope) $('autoNote').insertAdjacentHTML('beforeend', `<br><small>${scope}。</small>`);
     if (quality) $('autoNote').insertAdjacentHTML('beforeend', `<br><small>画面情况：${quality.text}</small>`);
     if (series && jumps.length) {
-      const low = jumps.map((j, k) => ({ k, c: j.auto ? analyseJump(j, k).confidence : null })).filter(x => x.c && x.c.level === '低');
+      const low = jumps.map((j, k) => ({ k, row: j.auto ? analyseJump(j, k) : null }))
+        .filter(x => x.row?.status === 'review' && x.row.confidence.level === '低')
+        .map(x => ({ k: x.k, c: x.row.confidence }));
       if (low.length) $('autoNote').insertAdjacentHTML('beforeend',
         `<br><b>第 ${low.map(x => x.k + 1).join('、')} 跳可信度低</b>（${[...new Set(low.flatMap(x => x.c.reasons))].slice(0, 3).join('；')}）：` +
         '请在「起跳记录」里点它的起跳帧 / 落地帧，逐帧核对，不对就用「设为起跳帧 / 设为落地帧」改正，高度会自动重算。');
     }
   } catch (err) {
-    console.error(err);
-    $('autoNote').textContent = '自动识别失败：' + err.message + '。仍可以用逐帧按钮手动标记。';
-  } finally { prog.hidden = true; $('auto').disabled = false; render(); }
+    if (!signal.aborted) console.error(err);
+    $('autoNote').textContent = signal.aborted ? '已停止分析，保留此前的标记。' : '自动识别失败：' + err.message + '。仍可以用逐帧按钮手动标记。';
+
+  } finally {
+    const cancelled = signal.aborted;
+    if (!cancelled) runningJob.controller.abort();
+    if (!committed && !transcoding) {
+      scanDebug=prior.scanDebug;
+      if (prior.jumps.length) {
+        ({jumps,sel,takeoffIdx,landingIdx,viewInfo,series,captureReview}=prior);
+        if (!cancelled) $('autoNote').insertAdjacentHTML('beforeend','<br>未得到新结果，已保留原有标记。');
+        setSetup(true); paintCapture(); compute();
+      }
+      seekTo(originalFrame);
+    }
+    endJob(); prog.hidden = true; $('auto').disabled = transcoding; document.title = title0; render();
+  }
 };
 
