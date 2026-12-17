@@ -40,56 +40,53 @@
   .diag { font-size:12px; color:var(--muted); margin:0 0 12px; }
   .hidden { display:none !important; }
   .foot { color:var(--muted); font-size:12px; text-align:center; margin-top:18px; }
+[hidden]{display:none!important}
+  .camera{border:1px solid var(--line);padding:11px;margin-top:10px}
+  .camera small{display:block} .big{overflow-wrap:anywhere}
+  #preview{width:100%;max-height:28vh;background:black;border-radius:12px;margin-top:12px}
+  .rate{display:flex;justify-content:space-between;align-items:center;margin:14px 0}
+  select{color:var(--ink);background:#242424;padding:9px;border-radius:9px;border:1px solid #555;font-size:16px}
+  details{font-size:13px;margin-top:12px;color:var(--muted)}summary{color:var(--ink);padding:5px 0}
 </style>
 </head>
 <body>
-<h1>JumpMeter 手机上传</h1>
-<p class="sub">选好视频后原样发到电脑上分析，不压缩、不转码。上传时请保持本页在前台，不要锁屏。</p>
+<h1>JumpMeter 手机上传 <small style="font-size:12px;color:var(--accent)">16s</small></h1>
+<p class="sub">可直接从相册选择，网页不再压缩。上传时请保持本页在前台，不要锁屏。</p>
 
-<div class="card warnbox hidden" id="iosTip">
-  <h2>iPhone 请先看这里（否则会丢帧）</h2>
-  <p style="margin:0 0 6px">直接从「照片图库」里选，iPhone 会先把视频<b>压缩转码</b>，60 / 120 / 240 fps 可能变成 30 fps 甚至更低，测出的高度就不准了。请这样传原文件：</p>
-  <ol>
-    <li>打开「照片」里的这段视频 → 左下角<b class="k">分享</b> → <b class="k">存储到文件</b>（存到「我的 iPhone」任意文件夹）。</li>
-    <li>回到本页，点下面的「选择视频」→ 选 <b class="k">选取文件</b>（不要选「照片图库」），在「文件」里找到刚存的视频。</li>
-  </ol>
-  <p style="margin:6px 0 0;font-size:13px;color:var(--muted)">选好后本页会显示视频的帧率，帧率和你拍摄时一样就说明是原文件。</p>
-</div>
-<div class="card hidden" id="andTip">
-  <h2>安卓手机</h2>
-  <p style="margin:0">点「选择视频」后，优先选<b class="k">文件 / 文件管理</b>里的原视频（一般在 DCIM/Camera 文件夹）。不要用微信、QQ 等聊天软件转存过的视频，它们会压缩并降低帧率。</p>
-</div>
-
+<p><a href="guide.html" target="_blank" rel="noopener" style="color:var(--accent)">取景指导 ↗</a>　请在传输前使用</p>
 <div class="card">
   <div class="connline" id="connLine">正在连接电脑…</div>
   <div class="diag" id="diag"></div>
   <label class="pick">
     <input type="file" id="file" accept="video/*,.mov,.mp4,.m4v">
-    <span class="big" id="pickTitle">选择视频</span>
-    <small id="pickSub">iPhone 请选「选取文件」</small>
+    <span class="big" id="pickTitle">从相册选择视频</span>
+    <small id="pickSub">从照片图库或文件中选择</small>
   </label>
-  <div class="meta hidden" id="meta"></div>
-  <div class="verdict hidden" id="verdict"></div>
-  <button class="go" id="send" disabled>上传到电脑</button>
+  <label class="pick camera"><input type="file" id="record" accept="video/*" capture="environment">用后置相机录像<small>由系统选择画质，拍完先检查帧率</small></label>
+  <video id="preview" controls playsinline muted preload="metadata" hidden></video>
+  <label class="rate">拍摄帧率<select id="expected"><option value="">不确定</option><option value="24">24 fps</option><option value="25">25 fps</option><option value="30">30 fps</option><option value="50">50 fps</option><option value="60">60 fps</option><option value="100">100 fps</option><option value="120">120 fps</option><option value="200">200 fps</option><option value="240">240 fps</option></select></label>
+  <div class="meta hidden"  id="meta"></div>
+  <div class="verdict hidden" id="verdict" role="status"></div>
+  <details><summary>如何尽量保留原画质？</summary>
+  <p>先从相册直接选，核对视频信息。系统可能在选片时转换格式。高帧率拍摄建议用系统相机，避免聊天软件转存。</p>
+  <p>iPhone 如有差异，可在照片中点分享 → 选项 → 当前，再存储到文件并重新选取。安卓可从 DCIM/Camera 选择相机文件。</p>
+  <p>发送只校验浏览器拿到的文件，无法证明它和相册原件完全相同。</p></details>
+  <button class="go" id="send"  disabled>上传到电脑</button>
+  <button class="go" id="retry">重新连接</button>
+  <button class="go" id="stop" hidden style="background:#f6b15e">停止发送</button>
   <div class="bar hidden" id="bar"><i id="barFill"></i></div>
   <div id="status"></div>
 </div>
 
-<p class="foot">视频从手机直接点对点传到电脑上的 JumpMeter 网页（加密），不经过云端、不压缩。手机和电脑连同一个 Wi-Fi 时最快。</p>
+<p class="foot">WebRTC 加密传输，必要时经中继转发。网页不主动压缩视频。手机和电脑连同一个 Wi-Fi 时最快。</p>
 
+<script src="js/transfer.js"></script>
 <script src="js/peerjs.min.js"></script>
 <script>
 'use strict';
 const $ = id => document.getElementById(id);
 const PC_ID = decodeURIComponent(location.hash.slice(1));
 const PEER_OPTS = window.JM_PEER_OPTS || {};   // must match the PC page (js/phone.js)
-const ua = navigator.userAgent;
-const isIOS = /iPhone|iPad|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-const isAndroid = /Android/i.test(ua);
-if (isIOS) $('iosTip').classList.remove('hidden');
-else if (isAndroid) { $('andTip').classList.remove('hidden'); $('pickSub').textContent = '优先从「文件」里选原视频'; }
-else $('pickSub').textContent = '';
-
 let file = null, busy = false;
 const setStatus = (t, cls = '') => { $('status').textContent = t; $('status').className = cls; };
 const mb = b => (b / 1048576).toFixed(b < 10485760 ? 1 : 0) + ' MB';
@@ -108,7 +105,7 @@ const ICE_HELP = '手机和电脑之间连不通。请检查：① 两边连的�
 function connectPC() {
   if (!PC_ID) { setConn('二维码不完整：请在电脑上打开 JumpMeter，用手机重新扫「手机扫码上传」的二维码。', 'bad'); return; }
   if (typeof Peer === 'undefined') { setConn('上传组件没加载成功，请刷新本页。', 'bad'); return; }
-  attempt++; clearTimeout(connTimer);
+  connReady=false; conn=null; attempt++; clearTimeout(connTimer);
   if (peer) { try { peer.destroy(); } catch {} }
   steps.srv = '连接中'; steps.pc = '…'; steps.ice = '…'; showSteps();
   setConn(attempt > 1 ? `正在重新连接电脑（第 ${attempt} 次）…` : '正在连接电脑…');
@@ -123,22 +120,23 @@ function connectPC() {
   me.on('open', () => {
     if (me !== peer) return;
     steps.srv = 'ok'; steps.pc = '查找中'; showSteps();
-    conn = me.connect(PC_ID, { serialization: 'raw', reliable: true });
+    const session = conn = me.connect(PC_ID, { serialization: 'raw', reliable: true });
     const pc = conn.peerConnection;
     if (pc) {
       pc.addEventListener('iceconnectionstatechange', () => {
+        if(session!==conn)return;
         const st = pc.iceConnectionState;
         if (st === 'checking') { steps.pc = 'ok'; steps.ice = '连接中'; showSteps(); }   // the PC answered
         else if (st === 'connected' || st === 'completed') { steps.ice = 'ok'; showSteps(); }
         else if (st === 'failed') { steps.ice = 'bad'; showSteps(); if (!connReady) setConn(ICE_HELP, 'bad'); }
       });
     }
-    conn.on('open', () => { connReady = true; clearTimeout(connTimer); steps.pc = steps.ice = 'ok'; showSteps(); conn.send(JSON.stringify({ t: 'hello' })); });
-    conn.on('data', d => { let m; try { m = JSON.parse(d); } catch { return; }
+    conn.on('open', () => { if(session!==conn)return; connReady = true; clearTimeout(connTimer); steps.pc = steps.ice = 'ok'; showSteps(); conn.send(JSON.stringify({ t: 'hello' })); });
+    conn.on('data', d => { if(session!==conn)return; let m; try { m = JSON.parse(d); } catch { return; }
       if (m.t === 'ready') setConn('✓ 已连接电脑，选择视频后点上传。', 'ok');
       else if (m.t === 'busy') setConn('电脑正在接收另一段视频，请稍后再传。', 'bad');
       if (onMsg) onMsg(m); });
-    conn.on('close', () => { connReady = false; if (onMsg) onMsg({ t: 'closed' }); setConn('和电脑的连接断开了：电脑上的页面关掉或刷新后，需要重新扫码。', 'bad'); });
+    conn.on('close', () => { if(session!==conn)return; connReady = false; if (onMsg) onMsg({ t: 'closed' }); setConn('和电脑的连接断开了：电脑上的页面关掉或刷新后，需要重新扫码。', 'bad'); });
   });
   me.on('error', err => {
     if (me !== peer) return;
@@ -201,69 +199,94 @@ async function videoInfo(f) {
 }
 const codecName = c => ({ hvc1: 'HEVC (H.265)', hev1: 'HEVC (H.265)', avc1: 'H.264', avc3: 'H.264', av01: 'AV1', vp09: 'VP9' }[c] || c || '未知');
 
-$('file').addEventListener('change', async e => {
-  const f = e.target.files && e.target.files[0];
-  e.target.value = '';                       // so picking the same file again still fires change
-  if (!f || busy) return;
-  file = f;
-  $('pickTitle').textContent = f.name || '已选择视频';
-  $('pickSub').textContent = mb(f.size) + ' · 点这里可以重新选择';
-  $('bar').classList.add('hidden'); setStatus('');
-  let info = null;
-  try { info = await videoInfo(f); } catch {}
-  const meta = $('meta'), v = $('verdict');
-  meta.classList.remove('hidden'); v.classList.remove('hidden');
-  if (info) {
-    const r = Math.round(info.fps * 100) / 100;
-    meta.innerHTML = `<span>帧率</span><b>${r} fps</b><span>帧数</span><span>${info.frames} 帧 · ${info.seconds.toFixed(1)} 秒</span>` +
-                     `<span>分辨率</span><span>${info.w}×${info.h}</span><span>编码</span><span>${codecName(info.codec)}</span><span>大小</span><span>${mb(f.size)}</span>`;
-    if (info.fps >= 50) { v.className = 'verdict ok'; v.textContent = `✓ ${Math.round(info.fps)} fps，可以上传。`; }
-    else {
-      v.className = 'verdict warn';
-      v.textContent = `只有 ${Math.round(info.fps)} fps。如果你拍的是 60 / 120 / 240 fps，说明这是被压缩过的副本` +
-        (isIOS ? '，请按上面的方法先「存储到文件」，再用「选取文件」重新选择。' : '，请从「文件」里选拍摄的原视频。') +
-        '如果拍的时候就是 30 fps，可以直接上传（误差约 ±3–4 cm）。';
+let selectedInfo=null,previewURL=null;
+function verdictFor(info,expected){
+  if(!info)return ['warn','暂时无法读取帧率。仍可发送，电脑端会尝试解析。'];
+  const rate=info.fps;
+  if(expected && rate<expected*.95)return ['warn','文件帧率低于拍摄设置，可能是慢动作回放或系统转码。可继续发送，请在电脑上核对计时。'];
+  if(expected && rate>expected*1.05)return ['warn','文件帧率高于所选设置，请核对拍摄帧率。'];
+  if(rate<50)return ['warn','帧率较低，逐帧判断误差可能较大。可直接发送，低帧率本身不能证明视频被压缩。'];
+  return ['ok',expected?'文件帧率与拍摄设置接近，可以发送。':'文件帧率适合逐帧复核。可选填拍摄帧率进行对比。'];
+}
+function showQuality(){
+  if(!file)return;
+  const [level,msg]=verdictFor(selectedInfo,Number($('expected').value));
+  $('verdict').className='verdict '+level;
+  $('verdict').textContent=msg;
+}
+$('expected').onchange=showQuality;
+function clearPreview(){
+  const v=$('preview');v.pause();v.removeAttribute('src');v.load();v.hidden=true;
+  if(previewURL)URL.revokeObjectURL(previewURL);
+  previewURL=null;
+}
+async function choose(e){
+  const f=e.target.files?.[0];e.target.value='';
+  if(!f||busy)return;
+  clearPreview();file=f;selectedInfo=null;
+  $('send').disabled=true;$('meta').classList.add('hidden');$('verdict').classList.add('hidden');
+  $('pickTitle').textContent=f.name||'已选视频';
+  $('pickSub').textContent=mb(f.size)+' · 点击可重新选择';
+  $('bar').classList.add('hidden');
+  if(!f.size){file=null;setStatus('视频为空，请重新选择。','bad');return;}
+  setStatus('读取视频信息…');
+  const v=$('preview');previewURL=URL.createObjectURL(f);
+  v.onerror=()=>{if(file===f && v.error)v.hidden=true;};
+  v.src=previewURL;v.hidden=false;
+  let info=null;
+  try{info=await videoInfo(f);}catch{}
+  if(f!==file)return;
+  selectedInfo=info;
+  const meta=$('meta');meta.replaceChildren();
+  function row(k,val){
+    for(const txt of [k,val]){
+      const item=document.createElement('span');item.textContent=txt;meta.append(item);
     }
-  } else {
-    meta.innerHTML = `<span>大小</span><span>${mb(f.size)}</span>`;
-    v.className = 'verdict warn'; v.textContent = '读不出这个视频的帧率（可能不是 MP4 / MOV），可以照样上传，电脑上会再识别一次。';
   }
-  $('send').disabled = false;
-});
+  if(info){
+    row('文件帧率',Number(info.fps.toFixed(2))+' fps');
+    row('帧数',info.frames+' 帧 · '+info.seconds.toFixed(2)+' 秒');
+    row('分辨率',info.w&&info.h?info.w+' × '+info.h:'未知');
+    row('编码',codecName(info.codec));
+    row('平均总码率',(f.size*8/info.seconds/1e6).toFixed(2)+' Mbps');
+  }
+  row('大小',mb(f.size));
+  meta.classList.remove('hidden');showQuality();setStatus('');
+  $('send').disabled=false;
+}
+$('record').onchange=$('file').onchange=choose;
 
-$('send').addEventListener('click', async () => {
-  if (!file || busy) return;
-  if (!connReady) { setStatus('还没连上电脑，看上面的连接状态；也可以刷新本页重新连接。', 'bad'); return; }
-  busy = true; $('send').disabled = true; $('file').disabled = true;
-  $('bar').classList.remove('hidden'); $('barFill').style.width = '0';
-  setStatus('正在上传…请保持本页在前台，不要锁屏。');
-  const f = file, dc = conn.dataChannel, CHUNK = 64 * 1024, HIGH = 4 * 1024 * 1024, t0 = Date.now();
-  let failed = null, doneAck = null;
-  const finished = new Promise(res => { onMsg = m => {
-    if (m.t === 'progress') {
-      const p = m.got / f.size, s = (Date.now() - t0) / 1000;
-      $('barFill').style.width = (p * 100).toFixed(1) + '%';
-      setStatus(`正在上传 ${Math.floor(p * 100)}% · ${mb(m.got)} / ${mb(f.size)}` + (s > 1 ? ` · ${(m.got / 1048576 / s).toFixed(1)} MB/s` : ''));
-    } else if (m.t === 'done') { doneAck = m; res(); }
-    else if (m.t === 'error' || m.t === 'busy' || m.t === 'closed') { failed = failed || m.t; res(); }
-  }; });
-  try {
-    dc.send(JSON.stringify({ t: 'meta', name: f.name || 'video.mp4', size: f.size, type: f.type || '' }));
-    dc.bufferedAmountLowThreshold = 1024 * 1024;
-    for (let off = 0; off < f.size && !failed; off += CHUNK) {
-      if (dc.bufferedAmount > HIGH) await new Promise(r => { const h = () => { dc.removeEventListener('bufferedamountlow', h); r(); }; dc.addEventListener('bufferedamountlow', h); });
-      if (dc.readyState !== 'open') { failed = 'closed'; break; }
-      dc.send(await f.slice(off, Math.min(f.size, off + CHUNK)).arrayBuffer());
-    }
-    if (!failed) dc.send(JSON.stringify({ t: 'end' }));
-  } catch (e) { failed = failed || 'send'; console.warn(e); }
-  if (!failed) await finished;
-  busy = false; $('file').disabled = false; onMsg = null;
-  if (doneAck && doneAck.size === f.size) {
-    $('barFill').style.width = '100%';
-    setStatus('✓ 已发送到电脑，电脑上的 JumpMeter 会自动载入。可以继续选下一段。', 'ok'); file = null; $('send').disabled = true;
-  } else if (failed === 'busy') { setStatus('电脑正在接收另一段视频，请稍后再传。', 'bad'); $('send').disabled = false; }
-  else { setStatus('上传中断了：电脑上的页面关掉了，或手机锁屏 / 切到后台。请重新扫码再传。', 'bad'); $('send').disabled = false; }
+let transfer=null;
+$('retry').onclick=()=>{if(!busy){attempt=0;connectPC();}};
+$('stop').onclick=()=>transfer?.stop();
+$('send').addEventListener('click',async()=>{
+  if(!file||busy)return;
+  if(!connReady||conn?.dataChannel?.readyState!=='open'){
+    setStatus('请先点「重新连接」，连接成功后重新发送。','bad');return;
+  }
+  busy=true;$('preview').pause();$('record').disabled=true;$('send').disabled=$('retry').disabled=$('file').disabled=true;$('stop').hidden=false;
+  $('bar').classList.remove('hidden');$('barFill').style.width='0';
+  setStatus('正在发送，请保持页面在前台。');
+  const f=file,t0=Date.now(),active=conn;
+  try{
+    transfer=JMTransfer.sender(active.dataChannel,f,got=>{
+      const pct=Math.floor(got*100/f.size),sec=(Date.now()-t0)/1000;
+      $('barFill').style.width=pct+'%';
+      setStatus('已接收 '+pct+'% · '+mb(got)+' / '+mb(f.size)+(sec>1?' · '+(got/1048576/sec).toFixed(1)+' MB/s':''));
+    });
+    onMsg=transfer.message;
+    const receipt=await transfer.run();
+    $('barFill').style.width='100%';setStatus(receipt.crc32!=null?'已发送 · 文件大小和 CRC32 校验一致。':'已发送 · 电脑仅确认了文件大小。','ok');
+    clearPreview();$('meta').classList.add('hidden');$('verdict').classList.add('hidden');
+    file=null;$('file').value='';$('pickTitle').textContent='选择下一段视频';$('pickSub').textContent='';
+  }catch(e){
+    setStatus(({checksum:'文件校验失败。',busy:'电脑正在处理其他任务。',cancel:'已停止发送。',timeout:'等待电脑确认超时，请先检查电脑是否已收到。',size:'电脑确认的大小不符。'})[e.message]||'连接中断或文件读取失败。','bad');
+    $('status').textContent+=' 已保留选片，请重新连接后从头发送。';
+    connReady=false;try{active.close();}catch{}
+  }finally{
+    busy=false;$('record').disabled=false;onMsg=transfer=null;$('stop').hidden=true;
+    $('file').disabled=$('retry').disabled=false;$('send').disabled=!file;
+  }
 });
 </script>
 </body>

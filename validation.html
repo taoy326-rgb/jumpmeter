@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>实测对照 · JumpMeter</title>
+<link rel="stylesheet" href="css/validation.css">
+<script defer src="js/compare.js"></script>
+<script defer src="js/validation.js"></script>
+</head>
+<body>
+<main>
+<header><a href="index.html">JumpMeter</a><small>本机处理 · 无需上传视频</small></header>
+<div class="heading">
+ <div><h1>实测对照</h1><p>按试跳编号核对每一跳，再填入同一次试跳的参考高度。</p></div>
+ <button class="primary" id="load">导入测量或对照 JSON</button>
+ <input type="file" accept=".json,application/json" id="files" multiple hidden>
+</div>
+<div id="message" role="status"></div>
+<section id="intro">
+ <h2>准备两份数据</h2>
+ <ol><li>在测量页点击「导出 JSON」。可同时导入多段视频的单次报告。</li>
+ <li>准备测力台记录，或同一段原地纵跳的独立人工逐帧结果。用起落帧和实际顺序一一核对。</li></ol>
+ <p>跳箱只支持用起跳速度算出的上升高度作对照。箱面高度不能代替人体重心上升高度。</p>
+</section>
+<div id="tools" hidden>
+ <div><button id="save">保存对照 JSON</button> <button id="export">导出明细 CSV</button></div>
+ <small id="state"></small>
+</div>
+<div id="summary" aria-live="polite"></div>
+<div id="groups"></div>
+<details>
+ <summary>如何理解误差和配对数</summary>
+ <p>误差等于 JumpMeter 成绩减去参考高度。正数表示本次高估，负数表示低估。平均偏差会抵消正负误差，平均绝对误差更直观，均方根误差对大误差更敏感。</p>
+ <p>只计算有参考值且已计入成绩的配对。已填参考的重拍、复核和漏检仍算在参考总数里。多检表示软件多报了一跳，与真实试跳无对应关系。留空的参考值计入待核对。</p>
+ <p>不同软件版本、动作和参考方法分组显示，自动与手动分别统计。不同帧率会合并，可按 CSV 中的 fps 再筛选。人工逐帧只能检查计时一致性。样本来自同一人或同一机位时，误差不能直接推及其他拍摄条件。</p>
+</details>
+<footer>JumpMeter · 对照数据只保留在当前页面。离开前保存 JSON，下次可以继续填写。</footer>
+</main>
+</body>
+</html>

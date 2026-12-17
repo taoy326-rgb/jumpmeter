@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>取景指导 · JumpMeter</title>
+<link rel="stylesheet" href="css/validation.css">
+<style>
+main{max-width:900px}#preview{display:block;width:100%;height:min(51vh,530px);object-fit:contain;background:#060807;border-radius:12px}
+#preview[hidden]{display:none}#advice{color:var(--green);font-size:18px}
+.controls{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:16px 0}
+select{min-width:100px}strong{color:#d4fa62}h1{margin-top:18px}section{padding:16px}
+</style>
+<main>
+<header><a href="index.html">JumpMeter</a><small>本机预览 · 不录音 · 不录像</small></header>
+<h1>取景指导</h1>
+<p>把相机固定在髋部高度，从侧面拍，双脚下方和头顶留出空间。可试跳一次检查是否出画。</p>
+<div class="controls">
+<select id="lens" aria-label="摄像头"><option value="environment">后置相机</option><option value="user">前置相机</option></select>
+<select id="kind" aria-label="运动类型"><option value="cmj">原地纵跳</option><option value="box">跳箱</option></select>
+<button class="primary" id="start">开启相机</button><button id="stop" hidden>关闭相机</button>
+</div>
+<video id="preview" playsinline muted hidden></video>
+<section><h2 id="state" role="status">等待开启相机</h2><p id="stats"></p><p id="advice">首次使用需联网加载人体识别模型。相机权限仅用于当前取景。</p></section>
+<p>取景帧率与原生相机的录像帧率可能不同。视角根据肩部比例粗略判断，不能判断测量精度。检查后关闭预览，用手机相机拍摄原片，再返回测量页导入。</p>
+<footer>切换到后台会自动关闭摄像头。若浏览器不支持，请使用 HTTPS 页面或直接导入原片检查。</footer>
+</main>
+<script src="js/framing.js"></script>
+<script src="js/guide.js"></script>
+</html>
