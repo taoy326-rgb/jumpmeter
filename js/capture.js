@@ -38,7 +38,7 @@ function startJob(type) {
   $('cancelJob').textContent = type==='check' ? '停止检查' : '停止分析';
   document.body.classList.add('analysing');
   for (const id of ['rangeWrap','jumpList','jumpNav','reviewTools','lensPanel','planePanel','scrub','upPhone','timeline']) $(id).inert=true;
-  video.pause();
+  pauseReview();
   return controller.signal;
 }
 function endJob() {

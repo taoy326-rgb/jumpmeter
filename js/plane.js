@@ -90,7 +90,7 @@ $('planeStart').onclick=()=>{
   const cm=Number($('planeHeight').value);
   if(!(cm>=10&&cm<=600))return planeStatus('请填写参照矩形的已知高度（10–600 cm）');
   if(!video.videoWidth||video.readyState<2||video.seeking)return planeStatus('等待视频画面载入后重试');
-  video.pause();marks=[];drawingPlane=true;planePrompt();
+  pauseReview();marks=[];drawingPlane=true;planePrompt();
 };
 $('planeUndo').onclick=()=>{if(drawingPlane){marks.pop();planePrompt();}};
 $('planeReset').onclick=()=>{clearPlane();compute();render();};

@@ -32,7 +32,7 @@
       <div id="mList"></div>
     </section>
     <section id="mMeasure">
-      <div class="mHeading"><h2>测量</h2><button id="mPick" data-action="pick">选视频</button><button data-action="camera">录像</button></div>
+      <div class="mHeading"><h2>测量 <small style="font-size:11px;color:#a8adab">${APP_VERSION.split('（')[0]}</small></h2><button id="mPick" data-action="pick">选视频</button><button data-action="camera">录像</button></div>
       <div id="mScore" role="status" hidden></div>
     </section>
     <section id="mProfile">
@@ -108,7 +108,7 @@
   function go(next){
     if(!enabled||!Object.hasOwn(tabs,next))return;
     if(runningJob||transcoding){if(next!=='measure')return;}
-    if(next!=='measure'){video.pause();autoFile=null;}
+    if(next!=='measure'){pauseReview();autoFile=null;}
     page=body.dataset.screen=next;
     $('mNotice').textContent='';
     if(next==='measure'&&currentFile&&!$('chartPanel').open)$('timelineInfo').textContent='展开查看时间轴';
@@ -124,11 +124,17 @@
       if(video.duration)render();
       if(currentFile)mode=isBoxMode()?'box_jump':'vertical_jump';
     }
-    refresh();window.scrollTo(0,0);
+    refresh();wrap.scrollTop=0;window.scrollTo(0,0);
   }
   function layout(on){
     if(runningJob||transcoding)return;
     if(!$('historyPanel').hidden)openHistory(false);
+    if (enabled!==on && currentFile) {
+      const pos=curIdx();
+      pauseReview();
+      if (on) reviewIndex=pos;
+      else if (pairedReview()) video.currentTime=mediaTimeAt(pos+.5);
+    }
     enabled=on;body.classList.toggle('mobileUI',on);
     if(on){
       if(!currentFile&&$('mStature').value&&!$('stature').value)$('stature').value=$('mStature').value;
@@ -193,6 +199,14 @@
     ready(f){if(enabled&&page==='measure'&&f===autoFile){autoFile=null;$('auto').click();}},
     finished(){if(enabled&&page==='measure'&&jumps.length)$('result').scrollIntoView({block:'start'});}
   };
+  // Keep the workspace scrollable above the fixed tab bar, even with Safari's toolbar expanded.
+  const inset=document.createElement('style');
+  inset.textContent=`
+    body.mobileUI[data-screen=measure]{padding-bottom:0}
+    .mobileUI[data-screen=measure] .wrap{box-sizing:border-box;height:calc(100dvh - 96px - env(safe-area-inset-bottom));overflow-y:auto;overscroll-behavior:contain;scroll-padding-block:16px}
+    .mobileUI[data-screen=measure] .toolbar{scroll-margin-block:16px}
+  `;
+  document.head.append(inset);
   let autoFile=null;
   const preferred=new URLSearchParams(location.search).get('ui')||read('jm-layout');
   layout(preferred==='mobile'||(preferred!=='desktop'&&matchMedia('(max-width: 820px), (pointer: coarse) and (max-width: 1100px)').matches));

@@ -32,7 +32,7 @@ function histSnapshotThumb() {
     if (!video.videoWidth) return null;
     const w = 192, hgt = Math.round(w * video.videoHeight / video.videoWidth);
     const c = document.createElement('canvas'); c.width = w; c.height = Math.min(hgt, 256);
-    c.getContext('2d').drawImage(video, 0, 0, c.width, c.height);
+    c.getContext('2d').drawImage(reviewImage(), 0, 0, c.width, c.height);
     return c.toDataURL('image/jpeg', 0.7);
   } catch { return null; }
 }

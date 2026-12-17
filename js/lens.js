@@ -59,11 +59,11 @@ function showLens(){
 }
 $('lensFreeze').onclick=()=>{
   if(video.readyState<2||video.seeking||!video.videoWidth||runningJob)return;
-  video.pause();
+  pauseReview();
   const c=$('lensBoard'),s=Math.min(1,1600/Math.max(video.videoWidth,video.videoHeight));
   const snap=document.createElement('canvas');
   c.width=snap.width=Math.round(video.videoWidth*s);c.height=snap.height=Math.round(video.videoHeight*s);
-  snap.getContext('2d').drawImage(video,0,0,c.width,c.height);
+  snap.getContext('2d').drawImage(reviewImage(),0,0,c.width,c.height);
   lensFrame={image:snap,idx:curIdx()};lensDraft=[];c.hidden=false;showLens();
 };
 $('lensBoard').onclick=e=>{
