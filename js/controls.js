@@ -10,6 +10,7 @@ function cancelStep() {
 }
 function step(n) {
   if (!totalFrames() || runningJob || transcoding) return;
+  if (pairedReview()) { scrubbing = false; seekTo(reviewIndex+n); return; }
   video.pause();
   const target = Math.max(0, Math.min(totalFrames()-1,(pendingFrame ?? curIdx()) + n));
   cancelStep();
@@ -48,6 +49,7 @@ $('prev10').onclick = () => step(-10); $('next10').onclick = () => step(10);
 $('play').onclick = () => {
   if (!video.duration || runningJob || transcoding) return;
   cancelStep();
+  if (pairedReview()) { playReview(); return; }
   if (!video.paused) { video.pause(); return; }
   playbackNotice('');
   video.playsInline = true;
@@ -68,7 +70,7 @@ video.addEventListener('click', e => {
 let scrubbing = false;
 $('scrub').addEventListener('input', () => { scrubbing = true; video.pause(); seekTo(+$('scrub').value).then(render); });
 $('scrub').addEventListener('change', () => { scrubbing = false; });
-const syncPlay = () => { const p = !video.paused && !video.ended; $('playIcon').textContent = p ? '❚❚' : '▶'; $('playText').textContent = p ? '暂停' : '播放'; };
+const syncPlay = () => { const p = reviewTick != null || (!video.paused && !video.ended); $('playIcon').textContent = p ? '❚❚' : '▶'; $('playText').textContent = p ? '暂停' : '播放'; };
 video.addEventListener('play', syncPlay); video.addEventListener('pause', syncPlay); video.addEventListener('ended', syncPlay);
 
 // timeupdate may fire only four times per second. Prefer the presented frame's PTS.
@@ -205,7 +207,7 @@ $('delJump').onclick = () => {
 function goMark(which) {
   const idx = which === 'landing' ? landingIdx : which === 'apex' ? apexIdx : takeoffIdx;
   if (idx == null) return;
-  video.pause(); seekTo(idx).then(render);
+  scrubbing = false; video.pause(); seekTo(idx).then(render);
 }
 $('goTakeoff').onclick = () => goMark('takeoff');
 $('goLanding').onclick = () => goMark('landing');
@@ -279,8 +281,8 @@ try { const bh = localStorage.getItem('jm-boxh'); if (bh) $('boxH').value = bh; 
 $('boxH').addEventListener('input', () => { try { localStorage.setItem('jm-boxh', $('boxH').value); } catch {} compute(); });
 $('boxMode').addEventListener('change', () => applyMode());
 setModeUI();
-$('markTakeoff').onclick = () => { takeoffIdx = curIdx(); compute(); drawTimeline(); render(); };
-$('markLanding').onclick = () => { landingIdx = curIdx(); compute(); drawTimeline(); render(); };
+$('markTakeoff').onclick = () => { pauseReview(); takeoffIdx = curIdx(); compute(); drawTimeline(); render(); };
+$('markLanding').onclick = () => { pauseReview(); landingIdx = curIdx(); compute(); drawTimeline(); render(); };
 document.addEventListener('keydown', e => {
   if ((document.body.dataset.screen && document.body.dataset.screen!=='measure') || $('mCamera')?.open) return;
   if (runningJob || ['INPUT','TEXTAREA','SELECT'].includes(e.target.tagName) || !video.src || !$('historyPanel').hidden || e.ctrlKey || e.metaKey || e.altKey) return;

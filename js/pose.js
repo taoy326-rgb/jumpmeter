@@ -117,6 +117,24 @@ async function mp4Index(file) {
 // Browsers stop decoding <video> in background tabs, so the seek-based loop has to pause there. This worker reads
 // the MP4 itself, decodes it with WebCodecs and runs the pose model on each frame, which keeps going when the tab
 // is hidden. Falls back to the seek loop when the format/codec isn't supported (WebM, very old browsers…).
+// Limit the whole review sequence to 40 MiB, independent of input resolution.
+function makePreview(count, w, h) {
+  if (!count || !w || !h) return null;
+  try {
+    const scale = Math.min(1, 640/Math.max(w,h), Math.sqrt(40*1024*1024/(4*count*w*h)));
+    const width = Math.max(1,Math.floor(w*scale)), height = Math.max(1,Math.floor(h*scale));
+    const canvas = typeof document === 'undefined' ? new OffscreenCanvas(width,height) : document.createElement('canvas');
+    canvas.width = width; canvas.height = height;
+    const ctx = canvas.getContext('2d',{willReadFrequently:true});
+    if (!ctx) return null;
+    return source => {
+      try {
+        ctx.drawImage(source,0,0,width,height);
+        return ctx.getImageData(0,0,width,height);
+      } catch { return null; }
+    };
+  } catch { return null; }
+}
 async function poseRun(msg, post) {
   const { file, fps, t0, maxSide, visionBase, model } = msg;
   const numPoses = msg.numPoses || 1;
@@ -176,7 +194,9 @@ async function poseRun(msg, post) {
   for (let k = 0; k < ix.samples.length; k++) { if (ix.samples[k].key && rank.get(us(ix.samples[k].cts)) <= first) ks = k; if (rank.get(us(ix.samples[k].cts)) > first && ix.samples[k].key) break; }
   let next = rank.get(us(ix.samples[ks].cts)) || 0; const pending = new Map(); let decErr = null, wake = null;
   const ping = () => { if (wake) { const w = wake; wake = null; w(); } };
+  const preview = makePreview(msg.previewCount,canvas.width,canvas.height);
   const emit = (i, frame) => {
+    let image = null;
     if (!need(i)) { if (frame) frame.close(); return; }
     let lm = null;
     if (frame) {
@@ -184,13 +204,14 @@ async function poseRun(msg, post) {
       ctx.drawImage(frame, 0, 0);
       frame.close();
       const bmp = canvas.transferToImageBitmap();
+      if (preview) image = preview(bmp);
       let r;
       try { r = lmk.detectForVideo(bmp, t0 + (msg.usePts ? (byCts[i]-byCts[0]) * 1000 / ix.timescale : i * 1000 / fps));
       } finally { bmp.close(); }
       const L = pickPose(r.landmarks);
       if (L) lm = L.map(p => ({ x: p.x, y: p.y, visibility: p.visibility }));
     }
-    post({ type: 'pose', i, lm });
+    post({ type: 'pose', i, lm, image });
   };
   const flushReady = force => {
     while (pending.has(next)) { emit(next, pending.get(next)); pending.delete(next); next++; }
@@ -228,9 +249,10 @@ async function poseRun(msg, post) {
 
 const POSE_WORKER = `${sampleReader.toString()}
 ${mp4Index.toString()}
+${makePreview.toString()}
 ${poseRun.toString()}
 self.onmessage = async ({ data }) => {
-  try { await poseRun(data, m => self.postMessage(m)); }
+  try { await poseRun(data, m => self.postMessage(m, m.image ? [m.image.data.buffer] : [])); }
   catch (e) { self.postMessage({ type: 'error', message: String(e && e.message || e) }); }
 };`;
 function makePoseWorker() {
@@ -255,7 +277,7 @@ function analyseInWorker(file, t0, opts, onPose, onInfo) {
     w.onerror = e => { console.warn('[JumpMeter] pose worker failed', e.message || e); end(false, '后台线程出错：' + (e.message || '未知错误')); };
     w.onmessage = ({ data: m }) => {
       if(finished)return;
-      if (m.type === 'pose') { got++; arm(30000); onPose(m.i, m.lm); }
+      if (m.type === 'pose') { got++; arm(30000); onPose(m.i, m.lm, m.image); }
       else if (m.type === 'frames' || m.type === 'ready') { arm(120000); onInfo(m); }
       else if (m.type === 'done') end(true);
       else if (m.type === 'info') console.info('[JumpMeter] pose worker:', m.text);
@@ -267,7 +289,7 @@ function analyseInWorker(file, t0, opts, onPose, onInfo) {
           /^decoder |^codec /.test(r) && !got ? 'codec' : '');
       }
     };
-    w.postMessage({ file, fps: playbackFps(), usePts:!!mediaClock?.times, sampleCount:mediaClock?.frames, t0, maxSide: opts.maxSide || 1920, ranges: opts.ranges, step: opts.step || 1, numPoses: opts.numPoses || 1,
+    w.postMessage({ file, previewCount: opts.previewCount, fps: playbackFps(), usePts:!!mediaClock?.times, sampleCount:mediaClock?.frames, t0, maxSide: opts.maxSide || 1920, ranges: opts.ranges, step: opts.step || 1, numPoses: opts.numPoses || 1,
       visionBase: 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.21',
       model: (POSE_MODELS[opts.model] || POSE_MODELS.full).url });
   });
@@ -366,7 +388,7 @@ const FINE_MODEL = 'full';
 var scanDebug = null;   // quick-pass data of the last analysis (exported in JSON)
 $('auto').onclick = async () => {
   if (runningJob || transcoding || !currentFile) return;
-  const signal = startJob('analyse'), originalFrame = curIdx();
+  const originalFrame = curIdx(), signal = startJob('analyse');
   const prior = {scanDebug, jumps, sel, takeoffIdx, landingIdx, viewInfo, series, captureReview};
   let committed = false;
   const prog = $('prog'), title0 = document.title;
@@ -388,17 +410,19 @@ $('auto').onclick = async () => {
       signal.throwIfAborted();
       const out = [], todo = ranges.reduce((s, [p, q]) => s + Math.floor((q - p) / step) + 1, 0);
       prog.hidden = false; prog.max = todo; prog.value = 0;
-      const onPose = (i, lm) => {
-        out.push({ idx: i, lm }); prog.value = out.length;
+      const previewCount = document.body.classList.contains('mobileUI') && N <= 360 &&
+        step === 1 && model === FINE_MODEL ? N : 0;
+      const onPose = (i, lm, image) => {
+        out.push({ idx: i, lm, image }); prog.value = out.length;
         if (out.length % 10 === 0) document.title = `${label} ${Math.round(100 * out.length / todo)}% · ` + title0;
-        follow(i);
+        if (!previewCount) follow(i);
       };
       // 1) worker + WebCodecs: keeps running in the background
       $('autoNote').textContent = `${label}：准备后台识别…`;
       const t0 = tsBase;
       let res;
       try {
-        res = await analyseInWorker(currentFile, t0, { ranges, step, maxSide, model, numPoses: poses, signal }, onPose, m => {
+        res = await analyseInWorker(currentFile, t0, { ranges, step, maxSide, model, numPoses: poses, signal, previewCount }, onPose, m => {
           if (m.type === 'frames') $('autoNote').textContent = `${label}：加载${POSE_MODELS[model].name}（首次约 ${POSE_MODELS[model].mb} MB，之后会缓存）…`;
           if (m.type === 'ready') $('autoNote').textContent = `${label}…（后台模式：可以切到别的标签页，识别会继续）· 版本 ${APP_VERSION}`;
         });
@@ -435,6 +459,7 @@ $('auto').onclick = async () => {
         throw Error('定位视频帧失败，请检查文件或缩短分析区间');
       };
       const list = []; for (const [p, q] of ranges) for (let i = p; i <= q; i += step) list.push(i);
+      const preview = makePreview(previewCount,video.videoWidth,video.videoHeight);
       let lastTs = -Infinity;
       try {
         for (let n = 0; n < list.length; n++) {
@@ -443,7 +468,7 @@ $('auto').onclick = async () => {
           const ts = Math.max(tsBase + mediaTimeAt(i) * 1000, lastTs + 1); lastTs = ts;
           const r = lmk.detectForVideo(video, ts);
           if (document.hidden) { n--; continue; }     // went to the background mid-frame: redo this frame
-          out.push({ idx: i, lm: pickPoseMain(r.landmarks) }); prog.value = out.length;
+          out.push({ idx: i, lm: pickPoseMain(r.landmarks), image: preview?.(video) }); prog.value = out.length;
           if (n % 10 === 0) document.title = `${label} ${Math.round(100 * n / list.length)}% · ` + title0;
           if (n % 5 === 0) render();
         }
@@ -548,6 +573,10 @@ $('auto').onclick = async () => {
         $('autoNote').textContent = `分析完成但没有得到结果（${posed} / ${n} 帧识别到人体）。请用逐帧按钮手动标记，或导出 JSON 发给开发者排查。`;
     }
     committed = jumps.length > 0 || !prior.jumps.length;
+    if (committed && f.frames.length===N && f.frames.every((p,i)=>p.idx===i && p.image)) {
+      reviewFrames.set(series,f.frames.map(p=>p.image));
+      reviewIndex = takeoffIdx ?? 0;
+    }
     if (!jumps.length && committed) compute();
     if (scope) $('autoNote').insertAdjacentHTML('beforeend', `<br><small>${scope}。</small>`);
     if (quality) $('autoNote').insertAdjacentHTML('beforeend', `<br><small>画面情况：${quality.text}</small>`);

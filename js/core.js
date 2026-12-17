@@ -9,7 +9,7 @@ const G = 9.80665;
 let takeoffIdx = null, landingIdx = null;
 let jumps = [], sel = -1;   // all detected / added jumps: [{takeoff, landing}], sel = index being viewed
 let series = null;        // [{idx, foot, hip, lm}] from pose analysis
-const APP_VERSION = '17.4.1（逐帧回放）';
+const APP_VERSION = '17.4.2（同帧回放）';
 const BOX_SCALE_LIMIT = 1.25; // ratio of projected leg lengths, not a calibrated distance
 console.info('[JumpMeter] version', APP_VERSION);
 let landmarker = null, landmarkerUsed = false, tsBase = 0, autoRunAfterLoad = false;   // VIDEO mode needs strictly increasing timestamps
@@ -20,11 +20,61 @@ const isBoxMode = () => !!($('boxMode') && $('boxMode').checked);
 const fps = () => Math.max(1, parseFloat($('fps').value) || 30);
 const totalFrames = () => mediaClock?.frames ?? Math.round((video.duration || 0) * playbackFps());
 const frameIndexAt = t => Math.max(0, Math.min(totalFrames() - 1, Math.floor(mediaIndexAt(t) + 1e-6)));
-const curIdx = () => frameIndexAt(video.currentTime);
+// Mobile review uses the exact frames fed to the pose detector. Never store them in reports.
+const reviewFrames = new WeakMap();
+let reviewIndex = 0, reviewTick = null, reviewSurface = null;
+function pairedReview() {
+  if (runningJob || !document.body.classList.contains('mobileUI')) return null;
+  const frames = reviewFrames.get(series);
+  return frames && frames.length === totalFrames() ? frames : null;
+}
+const curIdx = () => pairedReview() ? reviewIndex : frameIndexAt(video.currentTime);
+function pauseReview() {
+  if (reviewTick != null) {
+    cancelAnimationFrame(reviewTick);
+    reviewTick = null;
+    syncPlay();
+  }
+  video.pause();
+}
+function reviewImage() {
+  const pixels = pairedReview()?.[reviewIndex];
+  if (!pixels) return video;
+  if (!reviewSurface) reviewSurface = document.createElement('canvas');
+  if (reviewSurface.width !== pixels.width || reviewSurface.height !== pixels.height) {
+    reviewSurface.width = pixels.width; reviewSurface.height = pixels.height;
+  }
+  const ctx = reviewSurface.getContext('2d');
+  ctx.putImageData(pixels,0,0);
+  return reviewSurface;
+}
+function playReview() {
+  if (reviewTick != null) { pauseReview(); return; }
+  video.pause();
+  if (reviewIndex >= totalFrames()-1) reviewIndex = 0;
+  let then = performance.now(), t = mediaTimeAt(reviewIndex);
+  const advance = now => {
+    if (!pairedReview() || document.hidden) { pauseReview(); return; }
+    t += (now-then) * (Number($('reviewRate').value)||1) / 1000;
+    then = now;
+    const next = frameIndexAt(t);
+    if (next !== reviewIndex) { reviewIndex = next; render(); }
+    if (t >= mediaTimeAt(totalFrames())) { pauseReview(); return; }
+    reviewTick = requestAnimationFrame(advance);
+  };
+  reviewTick = requestAnimationFrame(advance);
+  syncPlay(); render();
+}
 
 function seekTo(idx) {
   cancelStep();
   idx = Math.max(0, Math.min(totalFrames() - 1, idx));
+  if (pairedReview()) {
+    pauseReview();
+    reviewIndex = idx;
+    render();
+    return Promise.resolve();
+  }
   return new Promise(res => {
     const t = mediaTimeAt(idx + 0.5);             // middle of the frame avoids boundary ambiguity
     if (Math.abs(video.currentTime - t) < 1e-4) return res();
@@ -56,6 +106,7 @@ function loadFile(f, transcoded = false) {
   if (!f || transcoding || runningJob) return;
   const isVideo = (f.type || '').startsWith('video/') || /\.(mp4|mov|m4v|webm|mkv|avi|3gp)$/i.test(f.name || '');
   if (!isVideo) { flashDrop(`「${f.name || '剪贴板内容'}」不是视频文件`, true); return; }
+  pauseReview(); video.style.opacity = ""; reviewIndex = 0; reviewSurface = null;
   flushHistorySave();
   if (!transcoded) { histId = null; histThumb = null; }
   currentFile = f; isTranscoded = transcoded;

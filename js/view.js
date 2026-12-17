@@ -128,13 +128,18 @@ function ccWrap(verdict, body) {
 const EDGES = [[11,12],[11,13],[13,15],[12,14],[14,16],[11,23],[12,24],[23,24],[23,25],[25,27],[24,26],[26,28],[27,29],[29,31],[27,31],[28,30],[30,32],[28,32]];
 function render(displayTime = video.currentTime) {
   if (!video.duration) return;
-  const i = frameIndexAt(displayTime);
+  const paired = pairedReview();
+  const opacity = paired ? '0' : '';
+  if (video.style.opacity !== opacity) video.style.opacity = opacity;
+  if (paired) displayTime = mediaTimeAt(reviewIndex + .5);
+  const i = paired ? reviewIndex : frameIndexAt(displayTime);
   let tag = '';
   if (i === takeoffIdx) tag = '  ← 起跳帧'; else if (i === landingIdx) tag = '  ← 落地帧'; else if (i === apexIdx) tag = '  ← 最高点';
   else if (takeoffIdx != null && landingIdx != null && i > takeoffIdx && i < landingIdx) tag = '  （空中）';
-  $('frameInfo').textContent = `第 ${i} / ${totalFrames() - 1} 帧 · ${displayTime.toFixed(3)} s${tag}`;
+  $('frameInfo').textContent = `第 ${i} / ${totalFrames() - 1} 帧 · ${displayTime.toFixed(3)} s${tag}${paired?" · 同帧":""}`;
   updateReadout(i, displayTime); drawFootLens();
   octx.clearRect(0, 0, overlay.width, overlay.height);
+  if (paired) octx.drawImage(reviewImage(),0,0,overlay.width,overlay.height);
   const s = frameAt(series,i);
   if (showPose && s && s.lm) {
     const W = overlay.width, H = overlay.height;

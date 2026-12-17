@@ -46,19 +46,21 @@ function drawFootLens(){
   if(!$('footPanel').open||!video.videoWidth)return;
   const i=curIdx(),p=lmAt(i), canvas=$('footLens'),ctx=canvas.getContext('2d');
   ctx.clearRect(0,0,canvas.width,canvas.height);
-  if(video.readyState<2||video.seeking){$('lensInfo').textContent='正在定位…';return;}
+  if(!pairedReview() && (video.readyState<2||video.seeking)){$('lensInfo').textContent='正在定位…';return;}
   const tracked=solePoint(p,Number($('footSide').value));
   const target=inspectionPin||tracked;
   if(!target){$('lensInfo').textContent='无法定位这只脚，请点击上方画面中的鞋底。';return;}
   const rect=footCrop(video.videoWidth,video.videoHeight,target,Number($('footZoom').value)||3);
-  ctx.drawImage(video,...rect,0,0,canvas.width,canvas.height);
+  const src=reviewImage();
+  const sx=src===video?1:src.width/video.videoWidth,sy=src===video?1:src.height/video.videoHeight;
+  ctx.drawImage(src,rect[0]*sx,rect[1]*sy,rect[2]*sx,rect[3]*sy,0,0,canvas.width,canvas.height);
   $('lensInfo').textContent='第 '+i+' 帧 · '+(inspectionPin?'固定位置':'跟踪'+($('footSide').value==='1'?'右脚':'左脚'));
 }
 $('stage').addEventListener('click',e=>{
   if(e.defaultPrevented||drawingPlane||!$('footPanel').open||runningJob||!video.duration||e.target.closest('button'))return;
   const r=video.getBoundingClientRect();
   if(!r.width||!r.height)return;
-  video.pause();
+  pauseReview();
   inspectionPin={x:(e.clientX-r.left)/r.width,y:(e.clientY-r.top)/r.height};
   drawFootLens();
 });

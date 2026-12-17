@@ -33,7 +33,7 @@
   function fail(){clean();status.textContent='无法使用网页录像，请检查相机权限或改用系统相机。';}
   function open(){
     if(runningJob||transcoding)return;
-    video.pause();
+    pauseReview();
     if(!panel.showModal){$('mCapture').click();return;}
     start.hidden=!supported;$('mDelay').parentElement.hidden=!supported;
     status.textContent=supported?'':'当前浏览器请使用系统相机';
