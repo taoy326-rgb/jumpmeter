@@ -17,6 +17,7 @@
     <div class="brand"><svg viewBox="0 0 36 36" width="34" height="34" fill="none" aria-hidden="true"><rect width="36" height="36" rx="10" fill="#d4f564"/><path d="M7 24L14 15L19 21L28 10M20 10H28V18" stroke="#10120d" stroke-width="3.1" stroke-linejoin="round"/></svg><h1>JumpMeter</h1></div>
     <div class="hdr-right">
       <span class="badge">本地处理 · 视频不上传</span>
+      <button class="ghost athleteSwitch" data-roster>游客 ▾</button><button class="ghost" data-insights>训练数据</button>
       <button class="hist-open" id="historyBtn"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v4h4"/><path d="M12 7v5l3 2"/></svg>历史记录<b id="historyCount"></b></button>
     </div>
   </header>
@@ -182,10 +183,22 @@
       <div class="mode-row" role="radiogroup" aria-label="测量模式">
         <span class="mode-lab">测量模式</span>
         <div class="seg">
-          <label><input type="radio" name="jmode" id="modeCmj" value="cmj" checked><span>原地纵跳</span></label>
+          <label><input type="radio" name="jmode" id="modeCmj" value="cmj" checked><span>纵跳</span></label>
           <label><input type="radio" name="jmode" id="boxMode" value="box"><span>跳箱</span></label>
         </div>
       </div>
+      <button class="ghost" id="clipOwner" data-roster>测试运动员 · 游客</button>
+      <div class="protocolGrid">
+        <label>测试项目<select id="testType">
+          <option value="FREE">自由纵跳</option><option value="CMJ">CMJ · 叉腰反向跳</option>
+          <option value="CMJA">CMJA · 摆臂反向跳</option><option value="SJ">SJ · 静蹲跳</option>
+          <option value="DJ">DJ · 下落反弹跳</option><option value="POGO">POGO · 连续弹跳</option>
+        </select></label>
+        <label>起跳方式<select id="testStart"><option value="standing">原地</option><option value="approach">助跑</option></select></label>
+        <label>起跳脚<select id="testLeg"><option value="both">双脚</option><option value="left">左脚</option><option value="right">右脚</option></select></label>
+        <label>手臂动作<select id="testArms"><option value="swing">摆臂</option><option value="fixed">叉腰</option></select></label>
+      </div>
+      <p class="note" id="testHint" aria-live="polite"></p>
       <div class="field box-only boxh-row"><label for="boxH">箱子高度（选填，只用来检查）</label><div class="in"><input type="number" id="boxH" placeholder="75" min="10" max="200" step="1"><em>cm</em></div></div>
       <p class="note mode-note" id="modeNote">原地起跳、落回地面，按滞空时间计算。</p>
       <div class="import-zone" id="importZone">
@@ -236,9 +249,20 @@
           </div>
           <div class="subrow">
             <button class="ghost" id="estFps" disabled>重新估算帧率</button>
+            <button class="ghost" id="confirmFps" hidden>确认拍摄帧率</button>
             <span class="note" id="fpsNote"></span>
           </div>
-          <p class="note" style="margin:8px 0 0">慢动作视频若识别不准，请填原始拍摄帧率（如 120 / 240）。</p>
+          <p class="note" style="margin:8px 0 0">全片匀速慢放且未增删帧时，可填原始拍摄帧率。正常速度录制的高帧率原片无需换算。</p>
+          <details class="tips"><summary>局部慢动作计时</summary>
+            <p class="note">仅适用于一段已知固定倍率的慢放。填写开始帧及恢复正常速度的第一帧，其余部分按文件时间计时。逐渐变速或倍率不明时请改用原片。</p>
+            <div class="fields">
+              <div class="field"><label for="slowFrom">慢放开始帧</label><div class="in"><input id="slowFrom" type="number" min="0" step="1"></div></div>
+              <div class="field"><label for="slowTo">恢复正常帧</label><div class="in"><input id="slowTo" type="number" min="1" step="1"></div></div>
+              <div class="field"><label for="slowBy">放慢倍数</label><div class="in"><input id="slowBy" type="number" min="1.01" max="32" step="any" placeholder="如 4"></div></div>
+            </div>
+            <div class="subrow"><button class="ghost" id="applySlow">应用分段计时</button><button class="ghost" id="resetSlow">恢复文件计时</button></div>
+            <p class="note" id="slowStatus" role="status"></p>
+          </details>
         </details>
         <details class="tips setup-tips">
           <summary>拍摄小贴士 · 计算原理</summary>
@@ -257,8 +281,10 @@
       <div class="hero-main">
         <div class="hero-h"><h2>测量结果</h2></div>
         <div class="label" id="heroLabel">垂直弹跳高度</div>
+        <button class="ghost" id="reboundCheck" hidden>确认本跳为触地后的反弹</button>
         <div class="hero-status" id="heroStatus"></div>
         <div id="height" aria-live="polite" aria-atomic="true" role="status" class="empty">—<small>cm</small></div>
+        <p id="personalResult" class="note"></p>
         <div id="statsStrip" class="stats-strip"></div>
         <div id="detail"></div>
         <div id="check"></div>
@@ -284,10 +310,12 @@
   </main>
   <div class="hist-mask" id="historyMask" hidden></div>
   <aside class="hist-panel glass" id="historyPanel" hidden aria-label="历史记录">
-    <div class="hist-h"><h2>历史记录</h2><button class="ghost" id="historyClose">关闭</button></div>
+    <div class="hist-h"><h2>历史记录</h2><button class="ghost athleteSwitch" data-roster>游客 ▾</button><button class="ghost" id="historyClose">关闭</button></div>
     <div class="history-mode" id="historyMode" role="group" aria-label="按动作查看历史">
-      <button id="histVertical" type="button">原地纵跳</button><button id="histBox" type="button">跳箱</button><button id="histUnknown" type="button" hidden>旧记录</button>
+      <button id="histVertical" type="button">纵跳</button><button id="histBox" type="button">跳箱</button><button id="histUnknown" type="button" hidden>旧记录</button>
     </div>
+    <label class="protocolFilter" hidden>专项筛选<select id="histProtocol"></select></label>
+    <p id="histBasis" class="note"></p>
     <div class="hist-stats" id="historyStats"></div>
     <div class="hist-trend" id="historyTrend"></div>
     <div class="hist-list" id="historyList"></div>
@@ -296,9 +324,9 @@
       <button class="ghost" id="historyExportJSON">导出全部 JSON</button>
       <button class="ghost" id="historyRestore">恢复备份</button>
       <input type="file" id="historyFile" hidden accept=".json,application/json">
-      <button class="ghost danger" id="historyClear">清空全部</button>
+      <button class="ghost danger" id="historyClear">清空本人记录</button>
       <p class="note" role="status" id="historyStatus" hidden></p>
-      <p class="note" id="historyNote">趋势只统计当前动作的有效成绩。导出和清空适用于全部动作。换浏览器或路径前请导出全部 JSON，恢复时只添加缺失记录。备份不含视频和缩略图。</p>
+      <p class="note" id="historyNote">趋势只统计当前动作的有效成绩。导出和清空仅限当前运动员全部动作。旧版 JSON 恢复到当前档案。换浏览器或路径前请导出全部 JSON，恢复时只添加缺失记录。备份不含视频和缩略图。</p>
     </div>
   </aside>
   <div class="qr-zoom" id="qrZoom" hidden>
@@ -315,6 +343,7 @@
 
 <script defer src="js/perf.js"></script>
 <script defer src="js/core.js"></script>
+<script defer src="js/protocol.js"></script>
 <script defer src="js/clock.js"></script>
 <script defer src="js/transcode.js"></script>
 <script defer src="js/fps.js"></script>
@@ -336,6 +365,7 @@
 <script defer src="js/transfer.js"></script>
 <script defer src="js/phone.js"></script>
 <script defer src="js/compat.js"></script>
+<script src="js/athletes.js" defer></script>
 <script src="js/mobile.js" defer></script>
 <script src="js/recorder.js" defer></script>
 </body>
