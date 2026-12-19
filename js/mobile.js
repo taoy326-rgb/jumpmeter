@@ -41,13 +41,11 @@
       <section class="mBlock"><h3 id="myName">游客</h3><p id="myDetails"></p><button class="mPrimary" data-roster>运动员档案与切换</button><button data-insights>专项目标与训练趋势 →</button></section>
       <section class="mBlock"><h3>本机数据</h3><p>训练记录保存在当前浏览器，包含缩略图，不保存整段视频。换设备、地址或浏览器前请备份。</p>
         <button data-page="records">记录与备份 →</button></section>
-      <section class="mBlock"><h3>JumpMeter 18.1.4</h3>
+      <section class="mBlock"><h3>JumpMeter 18.1.5</h3>
         <p id="mOffline">联网打开 HTTPS 站点后，可从浏览器菜单添加到主屏幕。自动识别和转码可能需要联网。</p>
         <button id="mDesktop">切到电脑版</button></section>
     </section>
     <p id="mNotice" role="status"></p>`;
-  const read=k=>{try{return localStorage.getItem(k)}catch{return null}};
-  const save=(k,v)=>{try{localStorage.setItem(k,v);return true}catch{return false}};
   let enabled=false,page='home',mode=isBoxMode()?'box_jump':'vertical_jump',pending=null;
   const motion=`<svg class="mFlight" aria-hidden="true" viewBox="0 0 200 245" fill="none">
     <defs><pattern id="mGrid" width="26" height="26" patternUnits="userSpaceOnUse"><path d="M26 0H0V26" stroke="#dafa75" stroke-opacity=".16"/></pattern></defs>
@@ -177,8 +175,16 @@
     $('mScore').className=r?.eligible?'':'mWarn';
     $('mScore').textContent=v==null?'':`第 ${sel+1} 跳 · ${r.eligible?'已计入':referenceLabel(r)+' · 未计入'}　${cm(v)} cm`;
   }
-  $('mDesktop').onclick=()=>{save('jm-layout','desktop');layout(false);};
-  $('useMobile').onclick=()=>{save('jm-layout','mobile');layout(true);sync(jumps.map(analyseJump));};
+  function chooseLayout(on){
+    if(runningJob||transcoding)return;
+    const url=new URL(location.href);
+    url.searchParams.set('ui',on?'mobile':'desktop');
+    try{history.replaceState(history.state,'',url.href)}catch{}
+    layout(on);
+    if(on)sync(jumps.map(analyseJump));
+  }
+  $('mDesktop').onclick=()=>chooseLayout(false);
+  $('useMobile').onclick=()=>chooseLayout(true);
   $('mProtocol').onchange=refresh;
   window.mobileUI={loaded,refresh,sync,go,chooseGroup(key){$('mProtocol').value=key;},
     record(f,run){pending=f;autoFile=run?f:null;loadFile(f);},
@@ -194,8 +200,20 @@
   `;
   document.head.append(inset);
   let autoFile=null;
-  const preferred=new URLSearchParams(location.search).get('ui')||read('jm-layout');
-  layout(preferred==='mobile'||(preferred!=='desktop'&&matchMedia('(max-width: 820px), (pointer: coarse) and (max-width: 1100px)').matches));
+  // An explicit link overrides detection only for this URL. Window size alone
+  // cannot distinguish a phone from a narrow desktop browser pane.
+  function mobileLayout(){
+    const ui=new URLSearchParams(location.search).get('ui');
+    if(ui==='desktop'||ui==='mobile')return ui==='mobile';
+    const ua=navigator.userAgent;
+    if(navigator.userAgentData?.mobile||/iPhone|iPod|Android.+Mobile|Windows Phone|Opera Mini/i.test(ua))return true;
+    const touch=navigator.maxTouchPoints>0;
+    const tablet=/iPad|Android|Tablet|Silk\//i.test(ua)||(/Macintosh|MacIntel/.test(ua)&&touch&&navigator.maxTouchPoints>1);
+    if(tablet)return true;
+    if(/Windows NT|CrOS|Macintosh|X11/i.test(ua))return false;
+    return touch&&matchMedia('(pointer: coarse) and (hover: none)').matches&&Math.min(screen.width,screen.height)<=1100;
+  }
+  layout(mobileLayout());
   if('serviceWorker' in navigator&&window.isSecureContext&&location.protocol!=='file:'){
     navigator.serviceWorker.register('./sw.js').then(()=>navigator.serviceWorker.ready).then(()=>{
       $('mOffline').textContent='已缓存测量页面。可添加到主屏幕，离线手动标帧。自动识别和转码仍可能需要联网。';
