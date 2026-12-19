@@ -11,7 +11,7 @@
       <div class="clipGrid">
       <label><input checked type="checkbox" id="clipData"> 高度与计时</label>
       <label><input checked type="checkbox" id="clipMarks"> 标记关键帧</label>
-      <label><input checked type="checkbox" id="clipHold"> 关键帧停留 0.6 秒</label>
+      <label><input type="checkbox" id="clipHold"> 关键帧停留 0.6 秒</label>
       <label><input type="checkbox" id="clipPose"> 骨架叠加</label></div>
       <label class="clipTop">播放速度<select id="clipSpeed"><option value="1">原片速度</option><option value="0.5">0.5 倍慢放</option><option value="0.25">0.25 倍慢放</option></select></label>
     </div>
@@ -114,14 +114,16 @@
       }
     }
     const marks=events(row),on=$('clipMarks').checked;
-    const label=mark?.[1]||(frame<row.takeoff_frame?'准备':frame>=row.landing_frame?'落地后':'腾空');
-    text(on?label:protocolLabel(currentProtocol()),u*.6,h-u,.8,mark?lime:'white');
+    // Keep event captions legible without moving the video clock or pinning pose data.
+    const cue=mark||marks.filter(m=>mediaTimeAt(m[0])<=t&&t-mediaTimeAt(m[0])<.16*source.playbackRate).at(-1);
+    const label=cue?.[1]||(frame<row.takeoff_frame?'准备':frame>=row.landing_frame?'落地后':'腾空');
+    text(on?label:protocolLabel(currentProtocol()),u*.6,h-u,.8,cue?lime:'white');
     if($('clipData').checked)text((isBoxMode()?'至落箱 ':'腾空 ')+row.flight_time_ms+' ms · 帧 '+frame,w-u*.6,h-u,.67,'white',true);
     if(on){
       const x=i=>u+(w-2*u)*(mediaTimeAt(i)-row.media_takeoff_s)/(row.media_landing_s-row.media_takeoff_s);
       ctx.fillStyle='#778272';ctx.fillRect(u,h-bar,w-2*u,u*.1);
       ctx.fillStyle=lime;ctx.fillRect(u,h-bar,Math.max(0,Math.min(w-2*u,x(frame)-u)),u*.1);
-      for(const [i] of marks){ctx.beginPath();ctx.arc(x(i),h-bar,mark?.[0]===i?u*.27:u*.16,0,2*Math.PI);ctx.fill()}
+      for(const [i] of marks){ctx.beginPath();ctx.arc(x(i),h-bar,cue?.[0]===i?u*.27:u*.16,0,2*Math.PI);ctx.fill()}
     }
   }
   const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
@@ -156,7 +158,7 @@
         v.pause();v.currentTime=Math.min(v.duration-.001,Math.max(0,t));
         await until(()=>!v.seeking&&v.readyState>=2);
       };
-      stream=canvas.captureStream(30);
+      stream=canvas.captureStream();
       rec=new MediaRecorder(stream,{mimeType:mime,videoBitsPerSecond:5000000});
       const chunks=[];
       rec.ondataavailable=ev=>{if(ev.data.size)chunks.push(ev.data)};
@@ -169,25 +171,51 @@
         paint(v,r,v.currentTime);
         if(!n)rec.start(1000);
         v.playbackRate=speed;
-        const marks=$('clipMarks').checked?events(r):[];
+        const annotate=$('clipMarks').checked;
+        const marks=annotate&&$('clipHold').checked?events(r):[];
+        const cues=annotate?events(r):[];
         for(const mark of [...marks,null]){
           const stop=mark?mediaTimeAt(mark[0]+.5):end;
           if(v.currentTime<stop&&!v.ended){
             const playing=v.play();let started=false;
             playing.then(()=>started=true,()=>abort='浏览器阻止播放，请重新生成。');
             await until(()=>started);
-            let last=-1,lastUpdate=performance.now();
-            await until(()=>{
-              if(v.ended||v.currentTime>=stop||v.duration-v.currentTime<.001)return true;
-              if(v.currentTime!==last){last=v.currentTime;lastUpdate=performance.now();paint(v,r,last)}
-              if(performance.now()-lastUpdate>6000)throw Error('视频播放中断，请重试。');
-              return false;
-            },(stop+1)/speed*1000+10000);
+            let callback,raf,last=-1,lastUpdate=performance.now(),failure;
+            // Timestamp the actual decoded image; currentTime can lead the displayed picture.
+            function draw(t){
+              if(t>=stop||t<=last||abort)return;
+              last=t;lastUpdate=performance.now();
+              const frame=frameIndexAt(t+.00001);
+              try{paint(v,r,t+.00001,cues.find(m=>m[0]===frame))}
+              catch(err){failure=err}
+            }
+            function decoded(_,meta){
+              draw(meta.mediaTime);
+              callback=v.requestVideoFrameCallback(decoded);
+            }
+            function fallback(){
+              const frame=frameIndexAt(v.currentTime);
+              draw(mediaTimeAt(frame));
+              raf=requestAnimationFrame(fallback);
+            }
+            if(v.requestVideoFrameCallback)callback=v.requestVideoFrameCallback(decoded);
+            else fallback();
+            try{
+              await until(()=>{
+                if(failure)throw failure;
+                if(v.ended||v.currentTime>=stop||v.duration-v.currentTime<.001)return true;
+                if(performance.now()-lastUpdate>6000)throw Error('视频播放中断，请重试。');
+                return false;
+              },(stop+1)/speed*1000+10000);
+            }finally{
+              if(callback!=null)v.cancelVideoFrameCallback(callback);
+              if(raf!=null)cancelAnimationFrame(raf);
+            }
             v.pause();
           }
           if(mark){
             await seek(stop);
-            const start=performance.now(),hold=$('clipHold').checked?600:100;
+            const start=performance.now(),hold=600;
             do{paint(v,r,stop,mark);await wait(33)}while(!abort&&performance.now()-start<hold);
           }
         }
