@@ -11,9 +11,7 @@
       <div class="clipGrid">
       <label><input checked type="checkbox" id="clipData"> 高度与计时</label>
       <label><input checked type="checkbox" id="clipMarks"> 标记关键帧</label>
-      <label><input type="checkbox" id="clipHold"> 关键帧停留 0.6 秒</label>
       <label><input type="checkbox" id="clipPose"> 骨架叠加</label></div>
-      <label class="clipTop">播放速度<select id="clipSpeed"><option value="1">原片速度</option><option value="0.5">0.5 倍慢放</option><option value="0.25">0.25 倍慢放</option></select></label>
     </div>
     <canvas hidden id="clipCanvas"></canvas><video hidden controls playsinline id="clipPreview"></video>
     <p id="clipStatus" role="status"></p>
@@ -37,7 +35,6 @@
   }
   function update(){
     const n=selected().length;
-    $('clipHold').disabled=!$('clipMarks').checked;
     $('clipRun').disabled=!n||!mime;
     $('clipAll').textContent=n===rows.length?'取消全选':'全选';
     $('clipRun').textContent='生成视频 · '+n+' 跳';
@@ -53,6 +50,7 @@
     if(busy||runningJob||transcoding)return;
     pauseReview();
     mime=canvas.captureStream&&window.MediaRecorder&&['video/mp4;codecs=avc1.42E028','video/mp4','video/webm;codecs=vp8','video/webm'].find(v=>MediaRecorder.isTypeSupported(v));
+    if(!mime&&window.VideoEncoder&&window.VideoFrame)mime='video/mp4';
     rows=jumps.map(analyseJump).filter(r=>r.valid&&r.takeoff_frame>=0&&r.landing_frame<totalFrames());
     const chosen=rows.find(r=>r.index===sel+1)||rows[0];
     $('clipList').innerHTML=rows.map((r,i)=>`<label><input type="checkbox" value="${i}" ${r===chosen?'checked':''}><span>第 ${r.index} 跳<small>${r.media_takeoff_s.toFixed(2)} s · ${r.takeoff_frame} → ${r.landing_frame} 帧</small></span><b>${escHtml(score(r))}</b></label>`).join('');
@@ -126,6 +124,75 @@
       for(const [i] of marks){ctx.beginPath();ctx.arc(x(i),h-bar,cue?.[0]===i?u*.27:u*.16,0,2*Math.PI);ctx.fill()}
     }
   }
+  // One AVC track, one contiguous chunk. Baseline profile has no reordered frames.
+  function packVideo(samples,config,w,h,rate){
+    const bytes=(...a)=>new Uint8Array(a);
+    const str=s=>bytes(...Array.from(s,c=>c.charCodeAt(0)));
+    const zeros=n=>new Uint8Array(n);
+    const word=n=>bytes(n>>8,n);
+    const int=n=>bytes(n>>>24,n>>>16,n>>>8,n);
+    const box=(name,...parts)=>new Blob([int(8+parts.reduce((n,p)=>n+(p.size??p.byteLength),0)),str(name),...parts]);
+    const full=(name,...parts)=>box(name,int(0),...parts);
+    const identity=new Blob([int(65536),zeros(12),int(65536),zeros(12),int(1<<30)]);
+    const ftyp=box('ftyp',str('isom'),int(512),str('isomiso2avc1mp41'));
+    const n=samples.length,clock=new Blob([zeros(8),int(Math.round(rate*1000)),int(n*1000)]);
+    const mvhd=full('mvhd',clock,int(65536),word(256),zeros(10),identity,zeros(24),int(2));
+    const tkhd=box('tkhd',int(7),zeros(8),int(1),int(0),int(n*1000),zeros(16),identity,int(w<<16),int(h<<16));
+    const mdhd=full('mdhd',clock,word(0x55c4),word(0));
+    const hdlr=full('hdlr',int(0),str('vide'),zeros(12),str('Video'),bytes(0));
+    const dinf=box('dinf',full('dref',int(1),box('url ',int(1))));
+    const avc=box('avc1',zeros(6),word(1),zeros(16),word(w),word(h),int(72<<16),int(72<<16),
+      int(0),word(1),zeros(32),word(24),word(65535),box('avcC',config));
+    const keys=samples.flatMap((s,i)=>s.type==='key'?[int(i+1)]:[]);
+    const stbl=box('stbl',full('stsd',int(1),avc),full('stts',int(1),int(n),int(1000)),
+      full('stss',int(keys.length),new Blob(keys)),full('stsc',int(1),int(1),int(n),int(1)),
+      full('stsz',int(0),int(n),new Blob(samples.map(s=>int(s.data.length)))),full('stco',int(1),int(ftyp.size+8)));
+    const minf=box('minf',box('vmhd',int(1),zeros(8)),dinf,stbl);
+    const moov=box('moov',mvhd,box('trak',tkhd,box('mdia',mdhd,hdlr,minf)));
+    return [ftyp,box('mdat',new Blob(samples.map(s=>s.data))),moov];
+  }
+
+  async function encodeClips(v,list,seek,config){
+    let description,error,k=0;
+    const samples=[],rate=config.framerate;
+    const encoder=new VideoEncoder({error:e=>error=e,output(chunk,meta){
+      description??=meta.decoderConfig?.description;
+      if(chunk.timestamp!==Math.round(samples.length*1e6/rate))error=Error('编码帧顺序异常。');
+      const data=new Uint8Array(chunk.byteLength);
+      chunk.copyTo(data);
+      samples.push({data,type:chunk.type});
+    }});
+    try{
+      encoder.configure(config);
+      for(const [n,r] of list.entries()){
+        const start=Math.max(0,r.media_takeoff_s-.5);
+        const end=Math.min(v.duration,mediaTimeAt(r.landing_frame+1)+.5);
+        const count=Math.max(1,Math.round((end-start)*rate));
+        const marks=$('clipMarks').checked?events(r):[];
+        for(let i=0;i<count;i++){
+          if(error)throw error;
+          if(abort)throw Error(abort);
+          if(i%5===0)note('逐帧生成 '+(n+1)+' / '+list.length+' · '+Math.floor(i/count*100)+'%');
+          const t=start+i/rate;
+          // Keep the exact event image in its nearest output slot, even for 120/240 fps.
+          const mark=marks.find(m=>Math.min(count-1,Math.round((mediaTimeAt(m[0])-start)*rate))===i);
+          const index=mark?mark[0]:frameIndexAt(t+.000001);
+          await seek(mediaTimeAt(index+.5));
+          paint(v,r,mediaTimeAt(index)+.000001,mark);
+          const f=new VideoFrame(canvas,{timestamp:Math.round(k*1e6/rate)});
+          try{encoder.encode(f,{keyFrame:i%Math.ceil(rate*2)===0})}finally{f.close()}
+          k++;
+          await until(()=>error||encoder.encodeQueueSize<4);
+        }
+      }
+      await encoder.flush();
+      if(error)throw error;
+      if(abort)throw Error(abort);
+      if(!description||samples.length!==k)throw Error('编码帧不完整，请重试。');
+      return packVideo(samples,description,canvas.width,canvas.height,rate);
+    }finally{if(encoder.state!=='closed')encoder.close()}
+  }
+
   const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
   async function until(test,timeout=9000){
     const start=performance.now();
@@ -153,77 +220,78 @@
       const w=2*Math.round(v.videoWidth*scale/2),h=2*Math.round(v.videoHeight*scale/2);
       const unit=Math.round(Math.min(w*.05,h*.057));
       canvas.width=w;canvas.height=h+4*unit;canvas.hidden=false;
-      const speed=+$('clipSpeed').value;
       const seek=async t=>{
         v.pause();v.currentTime=Math.min(v.duration-.001,Math.max(0,t));
         await until(()=>!v.seeking&&v.readyState>=2);
       };
-      stream=canvas.captureStream();
-      rec=new MediaRecorder(stream,{mimeType:mime,videoBitsPerSecond:5000000});
-      const chunks=[];
-      rec.ondataavailable=ev=>{if(ev.data.size)chunks.push(ev.data)};
-      rec.onerror=()=>abort='编码失败，请更换浏览器重试。';
-      rec.onstop=()=>{stopped=true};
-      for(const [n,r] of list.entries()){
-        note('正在生成 '+(n+1)+' / '+list.length+' · 第 '+r.index+' 跳，请勿锁屏');
-        const end=Math.min(v.duration,mediaTimeAt(r.landing_frame+1)+.5);
-        await seek(r.media_takeoff_s-.5);
-        paint(v,r,v.currentTime);
-        if(!n)rec.start(1000);
-        v.playbackRate=speed;
-        const annotate=$('clipMarks').checked;
-        const marks=annotate&&$('clipHold').checked?events(r):[];
-        const cues=annotate?events(r):[];
-        for(const mark of [...marks,null]){
-          const stop=mark?mediaTimeAt(mark[0]+.5):end;
-          if(v.currentTime<stop&&!v.ended){
-            const playing=v.play();let started=false;
-            playing.then(()=>started=true,()=>abort='浏览器阻止播放，请重新生成。');
-            await until(()=>started);
-            let callback,raf,last=-1,lastUpdate=performance.now(),failure;
-            // Timestamp the actual decoded image; currentTime can lead the displayed picture.
-            function draw(t){
-              if(t>=stop||t<=last||abort)return;
-              last=t;lastUpdate=performance.now();
-              const frame=frameIndexAt(t+.00001);
-              try{paint(v,r,t+.00001,cues.find(m=>m[0]===frame))}
-              catch(err){failure=err}
-            }
-            function decoded(_,meta){
-              draw(meta.mediaTime);
-              callback=v.requestVideoFrameCallback(decoded);
-            }
-            function fallback(){
-              const frame=frameIndexAt(v.currentTime);
-              draw(mediaTimeAt(frame));
-              raf=requestAnimationFrame(fallback);
-            }
-            if(v.requestVideoFrameCallback)callback=v.requestVideoFrameCallback(decoded);
-            else fallback();
-            try{
-              await until(()=>{
-                if(failure)throw failure;
-                if(v.ended||v.currentTime>=stop||v.duration-v.currentTime<.001)return true;
-                if(performance.now()-lastUpdate>6000)throw Error('视频播放中断，请重试。');
-                return false;
-              },(stop+1)/speed*1000+10000);
-            }finally{
-              if(callback!=null)v.cancelVideoFrameCallback(callback);
-              if(raf!=null)cancelAnimationFrame(raf);
-            }
-            v.pause();
-          }
-          if(mark){
-            await seek(stop);
-            const start=performance.now(),hold=600;
-            do{paint(v,r,stop,mark);await wait(33)}while(!abort&&performance.now()-start<hold);
-          }
-        }
-        if(currentFile==null||src!==(video.currentSrc||video.src))throw Error('原片已更换，请重新选择。');
+      const config={codec:'avc1.42E02A',width:canvas.width,height:canvas.height,
+        framerate:Math.min(60,playbackFps()),bitrate:5000000,latencyMode:'realtime',avc:{format:'avc'}};
+      let chunks,offline=false;
+      if(window.VideoEncoder&&window.VideoFrame){
+        try{offline=(await VideoEncoder.isConfigSupported(config)).supported}catch{}
       }
-      rec.stop();await until(()=>stopped);
-      if(!chunks.length)throw Error('浏览器没有生成视频，请更换浏览器。');
-      const mp4=mime.includes('mp4'),ext=mp4?'mp4':'webm';
+      if(offline){
+        chunks=await encodeClips(v,list,seek,config);
+        if(currentFile==null||src!==(video.currentSrc||video.src))throw Error('原片已更换，请重新选择。');
+      }else{
+        stream=canvas.captureStream();
+        rec=new MediaRecorder(stream,{mimeType:mime,videoBitsPerSecond:5000000});
+        chunks=[];
+        rec.ondataavailable=ev=>{if(ev.data.size)chunks.push(ev.data)};
+        rec.onerror=()=>abort='编码失败，请更换浏览器重试。';
+        rec.onstop=()=>{stopped=true};
+        for(const [n,r] of list.entries()){
+          note('正在生成 '+(n+1)+' / '+list.length+' · 第 '+r.index+' 跳，请勿锁屏');
+          const end=Math.min(v.duration,mediaTimeAt(r.landing_frame+1)+.5);
+          await seek(r.media_takeoff_s-.5);
+          paint(v,r,v.currentTime);
+          if(!n)rec.start(1000);
+          const annotate=$('clipMarks').checked;
+          const cues=annotate?events(r):[];
+          const stop=end;
+            if(v.currentTime<stop&&!v.ended){
+              const playing=v.play();let started=false;
+              playing.then(()=>started=true,()=>abort='浏览器阻止播放，请重新生成。');
+              await until(()=>started);
+              let callback,raf,last=-1,lastUpdate=performance.now(),failure;
+              // Timestamp the actual decoded image; currentTime can lead the displayed picture.
+              function draw(t){
+                if(t>=stop||t<=last||abort)return;
+                last=t;lastUpdate=performance.now();
+                const frame=frameIndexAt(t+.00001);
+                try{paint(v,r,t+.00001,cues.find(m=>m[0]===frame))}
+                catch(err){failure=err}
+              }
+              function decoded(_,meta){
+                draw(meta.mediaTime);
+                callback=v.requestVideoFrameCallback(decoded);
+              }
+              function fallback(){
+                const frame=frameIndexAt(v.currentTime);
+                draw(mediaTimeAt(frame));
+                raf=requestAnimationFrame(fallback);
+              }
+              if(v.requestVideoFrameCallback)callback=v.requestVideoFrameCallback(decoded);
+              else fallback();
+              try{
+                await until(()=>{
+                  if(failure)throw failure;
+                  if(v.ended||v.currentTime>=stop||v.duration-v.currentTime<.001)return true;
+                  if(performance.now()-lastUpdate>6000)throw Error('视频播放中断，请重试。');
+                  return false;
+                },(stop+1)*1000+10000);
+              }finally{
+                if(callback!=null)v.cancelVideoFrameCallback(callback);
+                if(raf!=null)cancelAnimationFrame(raf);
+              }
+              v.pause();
+            }
+          if(currentFile==null||src!==(video.currentSrc||video.src))throw Error('原片已更换，请重新选择。');
+        }
+        rec.stop();await until(()=>stopped);
+        if(!chunks.length)throw Error('浏览器没有生成视频，请更换浏览器。');
+      }
+      const mp4=offline||mime.includes('mp4'),ext=mp4?'mp4':'webm';
       file=new File(chunks,'JumpMeter-'+Date.now()+'.'+ext,{type:'video/'+ext});
       url=URL.createObjectURL(file);preview.src=url;preview.hidden=false;
       $('clipDownload').href=url;$('clipDownload').download=file.name;
