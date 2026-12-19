@@ -285,7 +285,7 @@ setModeUI();
 $('markTakeoff').onclick = () => { pauseReview(); takeoffIdx = curIdx(); compute(); drawTimeline(); render(); };
 $('markLanding').onclick = () => { pauseReview(); landingIdx = curIdx(); compute(); drawTimeline(); render(); };
 document.addEventListener('keydown', e => {
-  if ($('athletes')?.open || (document.body.dataset.screen && document.body.dataset.screen!=='measure') || $('mCamera')?.open) return;
+  if ($('clipDialog')?.open || $('athletes')?.open || (document.body.dataset.screen && document.body.dataset.screen!=='measure') || $('mCamera')?.open) return;
   if (runningJob || ['INPUT','TEXTAREA','SELECT'].includes(e.target.tagName) || !video.src || !$('historyPanel').hidden || e.ctrlKey || e.metaKey || e.altKey) return;
   if (e.key === ' ' && ['BUTTON','SUMMARY'].includes(e.target.tagName)) return;
   const k = e.key.toLowerCase();
