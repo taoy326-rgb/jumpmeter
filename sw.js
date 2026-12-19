@@ -1,6 +1,6 @@
 'use strict';
 const cachePrefix='jumpmeter-'+self.registration.scope+'-';
-const cacheName=cachePrefix+'18.1.5';
+const cacheName=cachePrefix+'18.1.5-smooth1';
 const files=["app.webmanifest", "css/mobile.css", "css/style.css", "css/validation.css", "css/workspace.css", "guide.html", "icon-192.png", "icon-512.png", "index.html", "js/athletes.js", "js/audit.js", "js/capture.js", "js/clips.js", "js/clock.js", "js/compare.js", "js/compat.js", "js/controls.js", "js/core.js", "js/detect.js", "js/feet.js", "js/fps.js", "js/framing.js", "js/guide.js", "js/history.js", "js/lens.js", "js/mobile.js", "js/peerjs.min.js", "js/perf.js", "js/phone.js", "js/plane.js", "js/pose.js", "js/qrcode.js", "js/recorder.js", "js/protocol.js", "js/report.js", "js/transcode.js", "js/transfer.js", "js/validation.js", "js/view.js", "js/workspace.js", "phone.html", "validation.html"];
 const known=new Set(files.map(f=>new URL(f,self.registration.scope).href));
 self.addEventListener('install',event=>event.waitUntil(
