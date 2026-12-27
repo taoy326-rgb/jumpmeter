@@ -11,11 +11,12 @@
 <link rel="manifest" href="app.webmanifest">
 <link rel="apple-touch-icon" href="icon-192.png">
 <link rel="stylesheet" href="css/lab.css">
+<link rel="preload" href="css/flight.webp" as="image">
 </head>
 <body>
 <div class="wrap">
   <header class="glass">
-    <div class="brand"><svg viewBox="0 0 36 36" width="34" height="34" fill="none" aria-hidden="true"><rect width="36" height="36" rx="10" fill="#d4f564"/><path d="M7 24L14 15L19 21L28 10M20 10H28V18" stroke="#10120d" stroke-width="3.1" stroke-linejoin="round"/></svg><h1>JumpMeter</h1></div>
+    <div class="brand"><svg viewBox="0 0 45 34" width="40" height="32" fill="#d1ff43" aria-hidden="true"><path d="M0 32L6 17H14L8 32ZM12 32L22 9H30L20 32ZM24 32L37 1H45L32 32Z"/></svg><h1>JumpMeter</h1></div>
     <div class="hdr-right">
       <span class="badge">本地处理 · 视频不上传</span>
       <button class="ghost athleteSwitch" data-roster>游客 ▾</button><button class="ghost" data-insights>训练数据</button>
@@ -27,21 +28,36 @@
     <section class="intro glass" id="intro">
       <div class="jmPoster">
         <div class="intro-copy">
-          <span class="eyebrow"><i></i> JUMP LAB　 /　18.2</span>
-          <h2>这一跳，<br>有多高？</h2>
-          <p>一段视频，逐帧读懂你的弹跳。</p>
-          <button data-duel>发起好友挑战　↗</button>
+          <span class="eyebrow"><i></i> VERTICAL JUMP TEST</span>
+          <h2>这一跳，<br><strong>有多高？</strong></h2>
+          <p>导入一段视频，逐帧分析起跳、腾空与落地。</p>
+          <div class="launchRow">
+            <button id="quickFilm"><svg viewBox="0 0 24 24"><path d="M12 16V3m-6 6 6-6 6 6M4 15v4q0 2 2 2h12q2 0 2-2v-4"/></svg>导入视频</button>
+            <button data-duel><svg viewBox="0 0 24 24"><path d="M7 3h10v6a5 5 0 0 1-10 0zM7 5H3q0 7 5 7M17 5h4q0 7-5 7M12 14v6m-5 1h10"/></svg>好友挑战</button>
+          </div>
+          <button id="jumpSettings" aria-controls="cardSetup"><svg viewBox="0 0 24 24"><path d="M3 7h3m4 0h11M3 17h11m4 0h3"/><circle cx="8" cy="7" r="2"/><circle cx="16" cy="17" r="2"/></svg><span>测试设置</span>⌄</button>
         </div>
         <div class="jmArt" aria-hidden="true"></div>
+        <div class="altitude" aria-hidden="true"><i></i><b>APEX</b><i></i><b>BASE</b></div>
       </div>
       <div class="jmCalc">
         <div><b>腾空实验室</b><small>纵跳试算 · 不计入成绩</small></div>
         <output id="simHeight" for="simTime"></output>
+        <svg id="airCurve" role="img" aria-label="模拟重心相对离地时的高度，横轴为时间，纵轴为厘米" viewBox="0 0 440 228">
+          <defs><linearGradient id="airFade" x2="0" y2="1"><stop stop-color="#cfff42" stop-opacity=".32"/><stop offset="1" stop-color="#cfff42" stop-opacity=".015"/></linearGradient></defs>
+          <g stroke="#ffffff1f" fill="none"><path d="M38 16V194H416"/><path stroke-dasharray="3 5" d="M38 59H416M38 104H416M38 149H416M132.5 14V194M227 14V194M321.5 14V194M416 14V194"/></g>
+          <g fill="#a4ada6" font-size="12" font-family="Arial"><text x="7" y="22">cm</text><text x="8" y="63">90</text><text x="8" y="108">60</text><text x="8" y="153">30</text><text x="15" y="198">0</text>
+            <g text-anchor="middle"><text x="38" y="216">0</text><text x="132.5" y="216">250</text><text x="227" y="216">500</text><text x="321.5" y="216">750</text><text x="410" y="216">1000 ms</text></g></g>
+          <path id="airArea" fill="url(#airFade)"/><path id="airLine" stroke="#cfff42" stroke-width="2.8" fill="none"/>
+          <path id="airMax" fill="none" stroke-dasharray="4 4" stroke="#cdff43a8"/><circle r="4" cx="38" cy="194" fill="#fff"/>
+          <circle id="airPeak" r="5" fill="#cfff42" stroke="#111" stroke-width="2"/>
+          <circle id="airEnd" cy="194" r="6" fill="#111" stroke="#cfff42" stroke-width="3"/>
+        </svg>
         <input id="simTime" aria-label="模拟腾空时间（毫秒）" type="range" min="200" max="950" value="650" step="5">
         <span id="simMS"></span><span id="simErr"></span>
         <details><summary>为什么差一帧，成绩就变了？</summary><p>按起落时重心等高估算，h = gT² / 8。拖动滑块改变腾空时间 T，看多算一帧的影响。屈膝落地等姿势变化还会带来额外误差。</p></details>
       </div>
-      <div class="guide"><b>拍摄建议</b><span>正侧面固定机位</span><span>全身和双脚入镜</span><span>建议 60 fps 以上</span></div>
+      <div class="guide"><b>拍摄建议</b><a href="guide.html" target="_blank" rel="noopener">取景指导 ↗</a><span>固定机位，从正侧面拍摄</span><span>全身和双脚始终入镜</span><span>建议使用 60 fps 以上的原片</span></div>
     </section>
     <section class="card glass workspace" id="cardVideo">
       <div class="card-h"><h2 class="live">视频分析</h2>
@@ -161,7 +177,7 @@
     </section>
     <aside class="rail">
     <section class="card glass" id="cardSetup">
-      <div class="card-h"><h2 id="setupTitle">开始测量</h2><button class="ghost" id="setupToggle" aria-expanded="false">测量设置</button></div>
+      <div class="card-h"><h2 id="setupTitle">测试设置</h2><button class="ghost" id="setupToggle" aria-expanded="false">测量设置</button></div>
       <div class="mode-row" role="radiogroup" aria-label="测量模式">
         <span class="mode-lab">测量模式</span>
         <div class="seg">
@@ -355,5 +371,45 @@
 <script src="js/mobile.js" defer></script>
 <script src="js/recorder.js" defer></script>
 <script src="js/lab.js" defer></script>
+<script>
+document.addEventListener('DOMContentLoaded',()=>{
+  const find=id=>document.getElementById(id);
+  const slider=find('simTime'),graph=find('airCurve');
+  function plot(){
+    const t=slider.valueAsNumber/1000,x=38+378*t,y=194-1.5*100*G*t*t/8,mid=(38+x)/2;
+    const d='M38 194 Q'+mid+' '+(2*y-194)+' '+x+' 194';
+    find('airLine').setAttribute('d',d);
+    find('airArea').setAttribute('d',d+'Z');
+    find('airMax').setAttribute('d','M38 '+y+'H'+mid+'V194');
+    find('airPeak').setAttribute('cx',mid);
+    find('airPeak').setAttribute('cy',y);
+    find('airEnd').setAttribute('cx',x);
+    slider.setAttribute('aria-valuetext',slider.value+' 毫秒，模拟高度 '+find('simHeight').textContent);
+  }
+  function drag(e){
+    const local=new DOMPoint(e.clientX,e.clientY).matrixTransform(graph.getScreenCTM().inverse());
+    slider.value=String(5*Math.round((local.x-38)/378*200));
+    slider.dispatchEvent(new Event('input',{bubbles:true}));
+  }
+  graph.onpointerdown=e=>{if(e.isPrimary&&e.button===0){graph.setPointerCapture(e.pointerId);drag(e)}};
+  graph.onpointermove=e=>{if(graph.hasPointerCapture(e.pointerId))drag(e)};
+  slider.addEventListener('input',plot);plot();
+  const demo=find('jmDemo');
+  if(demo)demo.addEventListener('toggle',()=>{
+    if(demo.open&&demo.contains(graph)&&demo.getBoundingClientRect().bottom>innerHeight-104){
+      demo.scrollIntoView({block:'center',behavior:matchMedia('(prefers-reduced-motion:reduce)').matches?'instant':'smooth'});
+    }
+  });
+  const sync=()=>{find('jumpSettings').querySelector('span').textContent=protocolLabel(currentProtocol())};
+  sync();
+  find('cardSetup').addEventListener('change',sync);
+  find('quickFilm').onclick=()=>find('file').click();
+  find('jumpSettings').onclick=()=>{
+    find('cardSetup').scrollIntoView({block:'center',behavior:matchMedia('(prefers-reduced-motion:reduce)').matches?'instant':'smooth'});
+    find('cardSetup').querySelector('input:checked')?.focus({preventScroll:true});
+  };
+  new MutationObserver(sync).observe(find('jmTarget'),{childList:true});
+});
+</script>
 </body>
 </html>
