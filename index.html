@@ -10,6 +10,7 @@
 <link rel="stylesheet" href="css/mobile.css">
 <link rel="manifest" href="app.webmanifest">
 <link rel="apple-touch-icon" href="icon-192.png">
+<link rel="stylesheet" href="css/lab.css">
 </head>
 <body>
 <div class="wrap">
@@ -21,52 +22,25 @@
       <button class="hist-open" id="historyBtn"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v4h4"/><path d="M12 7v5l3 2"/></svg>历史记录<b id="historyCount"></b></button>
     </div>
   </header>
+  <aside id="jmTarget" hidden></aside>
   <main class="desk">
     <section class="intro glass" id="intro">
-      <div class="intro-copy">
-        <span class="eyebrow"><i></i> 垂直弹跳测试 &nbsp; / &nbsp; VIDEO ANALYSIS</span>
-        <h2>这一跳，<br>你能跳<span>多高</span>？</h2>
-        <p>导入一段视频，自动找到每一次起跳和落地。<br>逐帧核对，在这台设备上记录训练变化。</p>
+      <div class="jmPoster">
+        <div class="intro-copy">
+          <span class="eyebrow"><i></i> JUMP LAB　 /　18.2</span>
+          <h2>这一跳，<br>有多高？</h2>
+          <p>一段视频，逐帧读懂你的弹跳。</p>
+          <button data-duel>发起好友挑战　↗</button>
+        </div>
+        <div class="jmArt" aria-hidden="true"></div>
       </div>
-      <svg class="motion" viewBox="0 0 680 310" role="img" aria-label="动作示意图，侧面拍摄预备、起跳、腾空最高点和落地">
-        <defs>
-          <pattern id="ticks" width="11" height="8" patternUnits="userSpaceOnUse"><path d="M0 0V6" stroke="#869484" stroke-width="1"/></pattern>
-          <linearGradient id="arc" x1="0" x2="1"><stop stop-color="#dcfa72" stop-opacity=".12"/><stop offset=".6" stop-color="#dcfa72"/><stop offset="1" stop-color="#dcfa72" stop-opacity=".35"/></linearGradient>
-          <linearGradient id="wash" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#d6fc62" stop-opacity=".14"/><stop offset="1" stop-color="#d6fc62" stop-opacity="0"/></linearGradient>
-          <g id="aerial" stroke-linejoin="round" stroke-linecap="round" fill="none">
-            <path d="M388 90L372 69L353 42M387 138L366 171L351 203L359 214" stroke="#8b9e4d" stroke-width="13"/>
-            <path d="M384 136L389 114L384 89" stroke="#dcfa72" stroke-width="29"/>
-            <path d="M385 94L423 73L435 40L440 35" stroke="#d8fb6b" stroke-width="12"/>
-            <circle cx="393" cy="63" r="13" fill="#d8fb6b"/>
-            <path d="M388 134L399 172L390 210L404 219" stroke="#d8fb6b" stroke-width="15"/>
-            <path d="M385 93L388 134L399 172L390 210M385 93L423 73L435 40" stroke="#637832" stroke-width="1.8"/>
-            <g fill="#181c10" stroke="#ebffae" stroke-width="2">
-              <circle cx="385" cy="93" r="4"/><circle cx="388" cy="134" r="5"/><circle cx="399" cy="172" r="4"/><circle cx="390" cy="210" r="4"/><circle cx="423" cy="73" r="4"/>
-            </g>
-          </g>
-        </defs>
-        <g stroke="#dde9cd" stroke-opacity=".1" stroke-dasharray="3 6">
-          <path d="M30 134H650M30 169H650M30 204H650M30 239H650M102 105V275M226 105V275M388 32V275M562 105V275"/>
-        </g>
-        <path d="M102 219C181 223 270 131 388 134Q490 135 562 217V275H102Z" fill="url(#wash)"/>
-        <path d="M102 219C181 223 270 131 388 134Q490 135 562 217" fill="none" stroke="url(#arc)" stroke-width="2" stroke-dasharray="6 4"/>
-        <g stroke="currentColor" stroke-linejoin="round" stroke-linecap="round" fill="none" stroke-width="12">
-          <g opacity=".3"><circle cx="141" cy="161" r="11" fill="currentColor" stroke="none"/>
-            <path d="M130 179L102 219" stroke-width="23"/><path d="M129 181L91 190L59 177M102 219L139 232L122 267H141M102 219L125 232L105 267H119"/>
-          </g>
-          <g opacity=".55"><circle cx="239" cy="120" r="11" fill="currentColor" stroke="none"/>
-            <path d="M230 141L226 185" stroke-width="23"/><path d="M230 141L259 122L274 95M230 141L245 111L244 91M226 185L233 224L222 260L234 269M226 185L213 224L200 260L211 269"/>
-          </g>
-          <g opacity=".39"><circle cx="585" cy="150" r="11" fill="currentColor" stroke="none"/>
-            <path d="M576 171L562 217" stroke-width="23"/><path d="M577 172L608 188L636 168M577 172L544 188L513 182M562 217L596 233L579 268H595M562 217L573 232L551 268H566"/>
-          </g>
-        </g>
-        <use href="#aerial"/>
-        <g stroke="#d8fb6b" fill="none"><path d="M455 134H489M455 185H489M482 134V185M478 139L482 134L486 139M478 180L482 185L486 180"/></g>
-        <text x="494" y="164" fill="#d8fb6b" font-size="14">Δh</text>
-        <path d="M30 275H650" stroke="#87917d"/><rect x="30" y="276" width="620" height="6" fill="url(#ticks)"/>
-        <g fill="#a6aea3" text-anchor="middle" font-size="13"><text x="102" y="303">预备</text><text x="226" y="303">起跳</text><text x="388" y="303" fill="#d8fb6b">最高点</text><text x="562" y="303">落地</text></g>
-      </svg>
+      <div class="jmCalc">
+        <div><b>腾空实验室</b><small>纵跳试算 · 不计入成绩</small></div>
+        <output id="simHeight" for="simTime"></output>
+        <input id="simTime" aria-label="模拟腾空时间（毫秒）" type="range" min="200" max="950" value="650" step="5">
+        <span id="simMS"></span><span id="simErr"></span>
+        <details><summary>为什么差一帧，成绩就变了？</summary><p>按起落时重心等高估算，h = gT² / 8。拖动滑块改变腾空时间 T，看多算一帧的影响。屈膝落地等姿势变化还会带来额外误差。</p></details>
+      </div>
       <div class="guide"><b>拍摄建议</b><span>正侧面固定机位</span><span>全身和双脚入镜</span><span>建议 60 fps 以上</span></div>
     </section>
     <section class="card glass workspace" id="cardVideo">
@@ -155,6 +129,14 @@
           <button id="markTakeoff">设为起跳帧 <kbd>T</kbd><small>把当前帧设为起跳：最后一帧脚尖还在地上</small></button>
           <button id="markLanding">设为落地帧 <kbd>L</kbd><small>把当前帧设为落地：第一帧脚尖碰到地面</small></button>
         </div>
+      <section id="jmContact" hidden>
+          <b>反弹测试 · 首次触地</b>
+          <p>回到本跳起跳前，找出脚从空中第一次触地的画面。确认中途没有再腾空。</p>
+          <button id="jmSeek" class="ghost">回看触地</button>
+          <button id="jmMark" class="ghost">标记当前帧</button>
+          <button id="jmClear" class="ghost">清除</button>
+          <p role="status" id="jmTiming"></p>
+        </section>
       <details class="tool-extra" id="chartPanel" open>
         <summary>逐跳复核 <span id="timelineInfo">点击轨迹定位视频帧</span></summary>
       <div class="review-tools" id="reviewTools">
@@ -286,10 +268,12 @@
         <div id="height" aria-live="polite" aria-atomic="true" role="status" class="empty">—<small>cm</small></div>
         <p id="personalResult" class="note"></p>
         <div id="statsStrip" class="stats-strip"></div>
+        <section id="jmSet" hidden></section>
         <div id="detail"></div>
         <div id="check"></div>
         <details id="auditNotes" hidden class="tool-extra"><summary>测量核查</summary><p id="auditText" class="note" style="white-space:pre-line"></p></details>
       </div>
+      <div id="jmSave" role="status" hidden></div>
       <button class="ghost" id="exportClips">导出测量视频</button>
       <details class="share"><summary>导出与分享</summary>
       <div class="exports">
@@ -370,5 +354,6 @@
 <script src="js/clips.js" defer></script>
 <script src="js/mobile.js" defer></script>
 <script src="js/recorder.js" defer></script>
+<script src="js/lab.js" defer></script>
 </body>
 </html>

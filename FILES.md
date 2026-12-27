@@ -25,3 +25,5 @@
 | js/detect.js | 起跳/落地检测（髋部抛物线拟合；跳箱模式的落箱识别） | 识别算法 |
 
 单文件旧版备份：`backup/index-single-file-latest.html`（拆分前最后一版，可直接双击使用）。
+
+18.2.0：js/lab.js 和 css/lab.css 实现本组分析、挑战和成绩卡。tests/lab.cjs 用至少 153 帧的 60 fps 测试视频验证流程，命令为 node tests/lab.cjs 视频路径 [desktop]。
