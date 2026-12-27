@@ -1,0 +1,90 @@
+﻿/* Jump Lab — high-contrast training posters and session review */
+:root{--jm-lime:#d6fa68;--jm-ink:#101915}
+#intro.glass{background:#181e1b;border:0;justify-content:flex-start;padding:0;min-height:0}
+#intro::before{display:none}
+.jmPoster,#mobileRoot .mHero{position:relative;isolation:isolate;overflow:hidden;background:linear-gradient(120deg,#e4ff91,#c9f74d);color:var(--jm-ink)}
+.jmPoster{min-height:435px;flex:1;display:flex;align-items:center;padding-bottom:22px}
+.jmPoster:before,.mHero:before{content:'';position:absolute;inset:0;background:repeating-linear-gradient(118deg,transparent 0 63px,#2c34100a 63px 64px);pointer-events:none}
+.jmArt{position:absolute;inset:3% 0 0 auto;width:55%;background:var(--jm-art) center right/contain no-repeat;pointer-events:none;z-index:-1}
+#intro .intro-copy{padding:24px 0 0 6%}
+#intro .eyebrow,#intro h2,#intro .intro-copy p{color:var(--jm-ink)}
+#intro .eyebrow{font:800 12px Arial;letter-spacing:2px}
+#intro .intro-copy h2{font-size:clamp(42px,5vw,82px);line-height:1.09;letter-spacing:-.055em;margin:28px 0 16px;font-weight:900;transform:skewX(-6deg);transform-origin:bottom}
+#intro .intro-copy p{font-size:clamp(12px,1.12vw,16px)}
+#intro [data-duel]{margin-top:30px;padding:14px 21px;border-radius:40px;background:var(--jm-ink);color:white;font-size:14px;font-weight:bold}
+#intro [data-duel]:hover{background:#2f402e;transform:translateY(-2px)}
+.jmCalc{margin:25px 6% 21px;display:grid;grid-template-columns:1fr auto;align-items:center;gap:6px 12px;font-size:13px;color:#c7d1ca}
+.jmCalc b{font-size:18px;color:white;display:block}
+.jmCalc small{font-size:12px;color:#b2bdb6}
+.jmCalc output{font:italic 700 clamp(26px,3vw,42px) Arial;color:var(--jm-lime);letter-spacing:-1.5px;font-variant-numeric:tabular-nums}
+.jmCalc #simTime{grid-column:1/-1;appearance:none;width:100%;height:32px;border:0;cursor:pointer;background:linear-gradient(90deg,var(--jm-lime) var(--fill),#424d47 var(--fill)) center/100% 4px no-repeat;padding:0;margin:0}
+#simTime::-webkit-slider-thumb{appearance:none;background:var(--jm-ink);border:5px solid var(--jm-lime);height:22px;width:22px;border-radius:100%}
+#simTime::-moz-range-thumb{background:var(--jm-ink);border:5px solid var(--jm-lime);height:12px;width:12px;border-radius:100%}
+#simErr{text-align:right}
+.jmCalc details{grid-column:1/-1;margin-top:8px}
+.jmCalc summary,#jmSet summary{color:var(--jm-lime);cursor:pointer;font-size:13px}
+#intro .jmCalc p{font-size:13px;margin-top:8px}
+#intro .guide{font-size:12px}
+body[data-phase=import] .desk{margin-top:24px}
+#mobileRoot .jmArt{width:53%;inset:3% 1% 2% auto}
+#mobileRoot .mHero h2,#mobileRoot .mHero small,#mobileRoot .mHero em,#mobileRoot .mHero p{color:var(--jm-ink)}
+#mobileRoot .mHero h2{font-weight:900;transform:skewX(-5deg)}
+#mobileRoot .mHero button{color:#effad9;border-radius:30px;background:#182117;padding:10px 14px;min-height:40px;font-size:12px}
+#mobileRoot .mHero progress{accent-color:#17271b;margin-top:10px}
+#mobileRoot #jmInvite{display:flex;justify-content:space-between;width:100%;align-items:center;margin-top:12px;background:linear-gradient(105deg,#263124,#19201d);border:1px solid #374736;padding:15px 18px;font-weight:bold;border-radius:14px;min-height:54px;font-size:15px}
+#mobileRoot #jmInvite span{color:var(--jm-lime);font-size:13px;font-weight:500}
+body[data-screen=data] #jmInvite{display:none!important}
+#jmDialog{margin:auto;position:fixed;inset:0;border:1px solid #39423c;background:#171e1b;color:white;width:min(430px,94vw);max-width:94vw;max-height:90dvh;border-radius:24px;padding:22px;overflow:auto;text-align:left;overscroll-behavior:contain;box-shadow:0 30px 90px #0009}
+#jmDialog::backdrop{background:#030807c9;backdrop-filter:blur(6px)}
+#jmDialog h2{font-size:21px;margin:0;color:white}
+.jmHeading,#jmTarget,.jmFiles{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
+.jmHeading{margin-bottom:13px;font-size:16px;font-weight:700}
+#jmTarget{padding:12px 16px;border-radius:16px;background:#273521;border:1px solid #4a6237;color:#f7faee;font-size:14px;margin:12px 0;line-height:1.65}
+#jmTarget b,#jmSet .jmCompare,.jmGoal{color:var(--jm-lime)}
+.jmGoal{font:italic bold 52px Arial;margin:14px 0}
+#jmDialog button,#jmDialog a,#jmSet button,#jmTarget button,#jmSave button{background:#2a342f;border:1px solid #ffffff1f;padding:11px 14px;border-radius:12px;font-size:14px;color:white;cursor:pointer;min-height:42px;line-height:1.4;text-decoration:none}
+#jmDialog #jmClose{font:23px/1 Arial;border-radius:50%;width:42px;padding:0}
+#jmDialog p,#jmSet p{font-size:13px;line-height:1.65;color:#c1ccc4;margin:10px 0}
+#jmDialog input,#jmDialog select{display:block;width:100%;border:1px solid #47534c;background:#101513;border-radius:12px;padding:13px;font-size:16px;color:white;margin:8px 0 16px;min-height:48px}
+#jmDialog .jmPrimary,#jmSet #jmCard,#jmDialog a,#jmDialog #jmCopy{background:var(--jm-lime);color:#101915;font-weight:700}
+#jmDialog .jmPrimary,#jmSet #jmCard{width:100%;margin-top:10px}
+#jmDialog .jmShare button{margin:0 7px 6px 0}
+#jmPrint{display:block;border-radius:14px;width:100%;max-width:36vh;margin:0 auto 14px}
+#jmDialog .jmFiles>*{flex:1;text-align:center}
+#jmDialog #jmMessage{color:var(--jm-lime);margin:0}
+#jmSet{padding:16px;background:#101613;border:1px solid #304133;border-radius:16px;margin:14px 0;font-size:14px;text-align:left}
+#jmSet small{font-size:12px;font-weight:500;color:#b3c1b8}
+#jmSet .jmMetrics{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+#jmSet b{display:block;color:#fff;font-size:16px;margin-top:3px;font-variant-numeric:tabular-nums}
+.jmBars{position:relative;display:flex;overflow-x:auto;gap:4px;padding-bottom:6px;margin-bottom:10px}
+#jmSet .jmBars button{display:flex;flex:1;flex-direction:column;justify-content:flex-end;align-items:center;gap:4px;min-width:48px;font-size:12px;background:#1a231d;padding:6px 4px}
+#jmSet .jmBars button[aria-pressed=true]{border-color:var(--jm-lime)}
+.jmBars i{background:#7e9f89;width:65%;border-radius:4px 4px 0 0}
+.jmBars [aria-pressed=true] i{background:var(--jm-lime)}
+.jmFrames{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin:13px 0}
+#jmSet .jmFrames button{font-size:12px;padding:8px 2px;color:#cad3cc}
+#jmSet .jmFrames b{color:var(--jm-lime);font-size:14px}
+#jmSet .jmFrames button:disabled{opacity:.5}
+#jmSet button:hover,#jmDialog button:hover{border-color:var(--jm-lime)}
+#jmSave{padding:6px 0;color:#adbea9;font-size:12px}
+#jmSave[data-error=true]{color:#ffca79}
+@media(min-width:901px) and (max-width:1100px){.jmPoster{min-height:380px}#intro .intro-copy p{max-width:160px}.jmArt{width:52%}}
+@media(max-width:900px){.jmPoster{min-height:340px}#intro .intro-copy h2 br{display:block}#intro .intro-copy p{max-width:160px}#intro [data-duel]{padding:12px;font-size:12px}}
+@media(max-width:500px){.jmPoster{min-height:275px}#intro .intro-copy h2{font-size:34px;margin:15px 0}#intro .intro-copy p{display:none}.jmCalc{margin:18px 5%}.jmCalc b{font-size:15px}.jmCalc #simErr{font-size:11px}#jmSet{padding:12px}#jmDialog{padding:17px}}
+@media(prefers-reduced-motion:no-preference){.jmArt{animation:jmLift .62s cubic-bezier(.2,.72,.35,1) both}#jmDialog[open]{animation:jmIn .22s ease-out}#jmSet .jmBars i{animation:jmGrow .32s ease-out;transform-origin:bottom}}
+@keyframes jmLift{from{transform:translate(-6%,8%);opacity:.2}to{transform:none;opacity:1}}
+@keyframes jmIn{from{transform:translateY(12px);opacity:.2}to{transform:none;opacity:1}}
+@keyframes jmGrow{from{transform:scaleY(.1)}to{transform:scaleY(1)}}
+
+#jmContact{order:3;margin:10px 0;background:#18231c;border:1px solid #394f38;border-radius:14px;padding:14px;font-size:14px;line-height:1.6}
+#jmContact p{font-size:13px;color:#c2d1c8;margin:7px 0}
+#jmContact #jmTiming{color:var(--jm-lime)}
+#jmContact button{min-height:44px;margin:2px;padding:8px}
+
+#jmDemo{margin-top:12px;border:1px solid #323c34;border-radius:14px;background:#171d19}
+#jmDemo>summary{cursor:pointer;font-size:14px;color:#d4e1d5;padding:14px 16px}
+#jmDemo .jmCalc{margin:6px 16px 16px}
+#jmDemo p{font-size:13px;line-height:1.7}
+body[data-screen=data] #jmDemo{display:none}
+.jmPoster .jmArt{inset:0 0 0 auto;background-position:center;background-size:contain}
+@media(max-width:370px){#mobileRoot .mHero h2:has(em){font-size:34px}#mobileRoot #jmInvite span{font-size:11px}#jmDialog input,#jmDialog select{max-width:100%}}
