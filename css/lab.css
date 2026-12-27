@@ -88,3 +88,153 @@ body[data-screen=data] #jmInvite{display:none!important}
 body[data-screen=data] #jmDemo{display:none}
 .jmPoster .jmArt{inset:0 0 0 auto;background-position:center;background-size:contain}
 @media(max-width:370px){#mobileRoot .mHero h2:has(em){font-size:34px}#mobileRoot #jmInvite span{font-size:11px}#jmDialog input,#jmDialog select{max-width:100%}}
+﻿/* 18.2.1 — Flight */
+:root{--accent:#ccff41;--jm-lime:#ccff41}
+body:not(.mobileUI)[data-phase=import]{background:#0a0c0c;padding-inline:4vw}
+body[data-phase=import] header.glass{border:0;margin:0;min-height:80px}
+.brand h1{font:italic 900 28px/1 Arial,sans-serif;letter-spacing:-1.6px}
+.brand svg{width:36px;overflow:visible}
+header .badge{font-size:12px;letter-spacing:.5px}
+header .hdr-right{gap:12px}
+body[data-phase=import]:not(.mobileUI) .desk{display:grid;grid-template-columns:minmax(0,1.12fr) minmax(0,1fr);max-width:none;margin:0 auto;gap:18px;align-items:start;grid-template-rows:auto auto 1fr}
+body[data-phase=import]:not(.mobileUI) #intro{display:contents}
+body[data-phase=import] .rail{grid-column:1;grid-row:2/4;align-self:start}
+#intro .jmPoster,#mobileRoot .mHero{
+  position:relative;overflow:hidden;isolation:isolate;background:#060808;border-radius:26px;
+  background-image:radial-gradient(ellipse 38% 95% at 74% 72%,#292f1b 0%,#171c12 42%,transparent 95%),linear-gradient(116deg,#141817,#080909 48%,#0a0c0b);
+  border:1px solid #ffffff17;color:white
+}
+#intro .jmPoster{grid-column:1/-1;min-height:0;height:clamp(502px,43vw,670px);padding:0;align-items:center}
+#intro .jmPoster:before,#mobileRoot .mHero:before{
+  inset:0;z-index:-2;opacity:.38;
+  background:linear-gradient(113deg,transparent 0 63%,#bfff2614 63.05% 70%,transparent 70.05% 71%,#cfff451c 71.05% 73%,transparent 73.05% 74%,#cfff4511 74.05% 76%,transparent 76.05%),
+  repeating-linear-gradient(113deg,transparent 0 65px,#dafba814 65px 66px);
+  mask-image:linear-gradient(90deg,transparent 22%,black 70%,transparent)
+}
+#intro .jmPoster .jmArt,#mobileRoot .mHero .jmArt{
+  position:absolute;top:2%;height:96%;left:71%;width:auto;right:auto;aspect-ratio: .8;
+  background:center center/contain no-repeat url("flight.webp");mix-blend-mode:screen;
+  translate:-50% 0;z-index:-1;pointer-events:none;animation:none
+}
+.jmArt:before,.jmArt:after{content:"";position:absolute;border-radius:50%;pointer-events:none}
+.jmArt:before{
+  width:128%;height:48%;left:-17%;top:27%;transform:rotate(-33deg);border:1px solid #ceff4459;border-bottom:3px solid var(--jm-lime);
+  box-shadow:0 6px 18px -8px #b5fd365c;clip-path:polygon(0 0,44% 0,44% 30%,84% 30%,84% 0,100% 0,100% 100%,0 100%);
+}
+.jmArt:after{height:11px;width:11px;top:85.2%;left:8.7%;translate:-50% -50%;background:#e4ff8c;box-shadow:0 0 0 5px #c6ff3833,0 0 18px 7px #c2ff4273}
+#intro .intro-copy{position:relative;padding:0;margin-left:6%;z-index:1}
+#intro .eyebrow{color:var(--accent);font:700 12px/1 Arial;letter-spacing:2.6px;gap:13px}
+#intro .eyebrow i{background:repeating-linear-gradient(90deg,var(--accent) 0 5px,transparent 5px 8px);height:14px;width:22px;transform:skewX(-22deg)}
+#intro .intro-copy h2{font:1000 clamp(72px,7.9vw,130px)/1.055 "Microsoft YaHei","PingFang SC",sans-serif;color:#f4f7f0;letter-spacing:-.064em;transform:skewX(-8deg);margin:24px 0 20px -.08em;-webkit-text-stroke:.018em}
+#intro .intro-copy h2 strong,#mobileRoot .mHero h2 strong{color:var(--accent);font-weight:inherit}
+#intro .intro-copy p{color:#bcc3bc;font-size:clamp(14px,1.15vw,18px);letter-spacing:.04em;max-width:none}
+.launchRow{display:flex;gap:12px;margin-top:30px}
+#intro .launchRow button{margin:0;padding:0 27px;height:56px;border-radius:15px;font-size:17px;font-weight:700;background:#ffffff0b;color:white;border:1px solid #ffffff38;display:flex;align-items:center;gap:10px;transition:transform .2s,border-color .2s}
+#intro #quickFilm{color:#101508;background:var(--accent);border:0;padding:0 32px}
+#intro .launchRow button:hover{border-color:var(--accent);transform:translateY(-3px)}
+#intro #quickFilm:hover{background:#dfff81;box-shadow:0 8px 32px #b0fc271c}
+.intro-copy svg{width:22px;height:22px;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round;fill:none}
+#intro #jumpSettings{background:none;border:0;padding:0;margin-top:14px;min-height:36px;color:#acb5af;display:flex;align-items:center;gap:9px;font-size:13px}
+#intro #jumpSettings:hover{color:var(--accent)}
+#jumpSettings svg{width:17px;height:17px}
+.altitude{position:absolute;right:3%;top:12%;bottom:12%;width:55px;border-right:1px solid #ffffff34;color:var(--accent);display:flex;flex-direction:column;justify-content:space-between;align-items:flex-end;font:bold 10px Arial;letter-spacing:2px}
+.altitude:before,.altitude:after{content:'';position:absolute;inset:1px 0 1px auto;width:13px;background:repeating-linear-gradient(#b7c3b66b 0 1px,transparent 1px 2.5%)}
+.altitude:after{width:26px;background:repeating-linear-gradient(#bbc7b7 0 1px,transparent 1px 12.5%)}
+.altitude b{padding-right:38px;transform:translateY(-50%);position:relative}
+.altitude b:last-child{color:#abb2a2;transform:translateY(50%)}
+.altitude i{position:absolute;top:0;width:28px;height:2px;background:var(--accent);z-index:1}
+.altitude i:nth-of-type(2){top:auto;bottom:0;background:#bcc9af}
+.altitude i:first-child:before{content:'';position:absolute;border-top:1px dashed #ceff445c;right:100%;width:clamp(135px,20vw,320px);top:18px}
+body[data-phase=import] #cardSetup,#intro .jmCalc,#intro .guide{border:1px solid #ffffff17;border-radius:21px;background:#141716;box-shadow:none;padding:24px 28px}
+#intro .jmCalc,#intro .guide{grid-column:2;margin:0}
+#intro .jmCalc{grid-row:2;gap:12px}
+#intro .guide{grid-row:3;align-self:start}
+body[data-phase=import] #cardSetup{display:grid;grid-template-columns:1fr auto;align-items:center;gap:0 16px}
+body[data-phase=import] #cardSetup>*{grid-column:1/-1;min-width:0}
+body[data-phase=import] #cardSetup .card-h{grid-column:1;border:0;padding:0;margin:0}
+body[data-phase=import] #cardSetup .mode-row{grid-column:2;margin:0}
+body[data-phase=import] #cardSetup .mode-lab,body[data-phase=import] #clipOwner{display:none}
+body[data-phase=import] #cardSetup #setupTitle{font-size:19px}
+body[data-phase=import] #cardSetup .up-row .drop{min-height:118px;padding:14px 8px}
+#mobileRoot .mHero{border-radius:20px}
+#mobileRoot .mHero .jmArt{left:73%;height:auto;width:57%;top:50%;translate:-50% -50%}
+#mobileRoot .mHero .jmArt:after{width:6px;height:6px}
+#mobileRoot .mHero .jmArt:before{border-bottom-width:1.6px}
+#mobileRoot .mHero .mHeroText{min-height:clamp(232px,72vw,420px);padding:20px 0 20px 6%}
+#mobileRoot .mHero small{color:var(--accent);font:700 10px/1.4 Arial,sans-serif;letter-spacing:1.3px}
+#mobileRoot .mHero h2{color:white;font:1000 clamp(31px,9vw,56px)/1.12 "Microsoft YaHei","PingFang SC",sans-serif;letter-spacing:-.065em;transform:skewX(-7deg);margin:17px 0;-webkit-text-stroke:.014em}
+#mobileRoot .mHero h2:has(em){font:italic 900 clamp(34px,10.7vw,66px)/1 Arial;color:var(--accent);letter-spacing:-.075em;transform:none}
+#mobileRoot .mHero em{color:white;font-size:15px;letter-spacing:0}
+#mobileRoot .mHero button{background:#ffffff0e;border:1px solid #ffffff30;color:white;font-weight:600;padding:9px 12px;font-size:12px;min-height:40px;border-radius:12px}
+#mobileRoot .mHero progress{accent-color:var(--accent)}
+#mobileRoot .mHero p{color:#e0e6dc}
+#mobileRoot .mBar button:first-child{font-weight:900;font-size:24px}
+#mobileRoot .mBar svg{overflow:visible;margin-right:4px}
+#mobileRoot .mBar{height:62px;margin-bottom:4px}
+#mobileRoot .mModes button[aria-pressed=true]{color:#101508;background:var(--accent)}
+#mobileRoot .mMetrics{padding:16px 0}
+#mobileRoot #jmInvite{justify-content:flex-start;gap:10px;background:#181c19;border-color:#ffffff18}
+#mobileRoot #jmInvite svg{color:var(--accent)}
+#mobileRoot #jmInvite span{margin-left:auto}
+@media(prefers-reduced-motion:no-preference){
+ #intro .intro-copy{animation:flightEnter .45s ease-out both}
+ .jmArt:after{animation:traceOrbit 1.2s cubic-bezier(.16,.78,.26,1) both}
+
+}
+@keyframes flightEnter{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
+@media(max-width:1080px){#intro .intro-copy{margin-left:4%}#intro .jmPoster .jmArt{left:72%;height:89%;top:5.5%}#intro .altitude{right:2%}#intro .altitude b{font-size:9px;padding-right:28px}#intro .launchRow button,#intro #quickFilm{padding:0 21px;font-size:16px}}
+@media(max-width:900px){
+ body[data-phase=import]:not(.mobileUI) .desk{display:flex;max-width:none}
+ #intro .jmPoster{order:-2;width:100%;height:450px;flex:none}
+ #intro .jmPoster .jmArt{height:auto;width:52%;top:50%;translate:-50% -50%;max-height:94%}
+ #intro .intro-copy h2{font-size:8vw}
+ #intro .altitude{display:none}
+ #intro .intro-copy p{font-size:13px;max-width:220px}
+ #intro .launchRow{gap:8px;margin-top:20px}
+ #intro .launchRow button,#intro #quickFilm{font-size:14px;height:48px;padding:0 15px}
+ #intro .jmCalc,#intro .guide{width:100%;order:2}
+}
+@media(max-width:640px){
+ #intro .jmPoster{height:clamp(346px,72vw,430px)}
+ #intro .intro-copy h2{font-size:9.1vw;margin:14px 0 22px}
+ #intro .eyebrow{font-size:9px;letter-spacing:1px;gap:6px}
+ #intro .intro-copy p{display:none}
+ #intro .jmPoster .jmArt{width:61%;left:74%}
+ #intro .launchRow{flex-direction:column;align-items:start}
+ #intro .launchRow button,#intro #quickFilm{width:126px;justify-content:center;font-size:13px;padding:0;gap:7px;height:44px}
+ #intro #jumpSettings{font-size:11px;gap:5px;margin-top:10px;max-width:175px;text-align:left}
+ body[data-phase=import] #cardSetup,#intro .jmCalc,#intro .guide{padding:16px}
+ body[data-phase=import] #cardSetup{gap:0 6px}
+ body[data-phase=import] #cardSetup #setupTitle{font-size:16px}
+}
+@keyframes traceOrbit{
+0%{left:102.55%;top:34.23%}
+5%{left:101.36%;top:37.60%}
+10%{left:99.53%;top:41.13%}
+15%{left:97.07%;top:44.78%}
+20%{left:94.02%;top:48.49%}
+25%{left:90.41%;top:52.24%}
+30%{left:86.28%;top:55.98%}
+35%{left:81.68%;top:59.65%}
+40%{left:76.67%;top:63.22%}
+45%{left:71.31%;top:66.65%}
+50%{left:65.66%;top:69.89%}
+55%{left:59.79%;top:72.91%}
+60%{left:53.77%;top:75.66%}
+65%{left:47.67%;top:78.13%}
+70%{left:41.55%;top:80.27%}
+75%{left:35.51%;top:82.06%}
+80%{left:29.60%;top:83.48%}
+85%{left:23.89%;top:84.52%}
+90%{left:18.47%;top:85.16%}
+95%{left:13.38%;top:85.39%}
+100%{left:8.69%;top:85.21%}
+}
+#airCurve{display:block;grid-column:1/-1;width:100%;max-height:280px;touch-action:pan-y;cursor:ew-resize;user-select:none}
+#intro .guide{display:grid;grid-template-columns:1fr auto;gap:16px;font-size:14px;color:#bec6bb}
+#intro .guide b{font-size:18px}
+#intro .guide span{grid-column:1/-1}
+#intro .guide a{color:var(--accent);font-size:13px;text-decoration:none}
+#intro .guide span:before{margin-right:12px}
+@media(min-width:901px){body[data-phase=import] #cardSetup>a[href="guide.html"]{display:none!important}}
+@media(max-width:640px){#intro .jmPoster{min-height:340px}}
