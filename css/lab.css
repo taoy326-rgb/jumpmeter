@@ -184,7 +184,7 @@ body[data-phase=import] #cardSetup .up-row .drop{min-height:118px;padding:14px 8
 @keyframes flightEnter{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
 @media(max-width:1080px){#intro .intro-copy{margin-left:4%}#intro .jmPoster .jmArt{left:72%;height:89%;top:5.5%}#intro .altitude{right:2%}#intro .altitude b{font-size:9px;padding-right:28px}#intro .launchRow button,#intro #quickFilm{padding:0 21px;font-size:16px}}
 @media(max-width:900px){
- body[data-phase=import]:not(.mobileUI) .desk{display:flex;max-width:none}
+ body[data-phase=import]:not(.mobileUI) .desk{display:flex;flex-direction:column;align-items:stretch;max-width:none}
  #intro .jmPoster{order:-2;width:100%;height:450px;flex:none}
  #intro .jmPoster .jmArt{height:auto;width:52%;top:50%;translate:-50% -50%;max-height:94%}
  #intro .intro-copy h2{font-size:8vw}
@@ -238,3 +238,23 @@ body[data-phase=import] #cardSetup .up-row .drop{min-height:118px;padding:14px 8
 #intro .guide span:before{margin-right:12px}
 @media(min-width:901px){body[data-phase=import] #cardSetup>a[href="guide.html"]{display:none!important}}
 @media(max-width:640px){#intro .jmPoster{min-height:340px}}
+/* A desktop window can be narrower than a phone in split-screen mode. */
+header.glass .hdr-right{min-width:0;justify-content:flex-end}
+header.glass .hdr-right .athleteSwitch{min-width:0;max-width:15ch}
+header.glass .hdr-right>:not(.athleteSwitch){flex-shrink:0}
+@media(max-width:900px){
+ header.glass .badge{display:none}
+ header.glass .hdr-right{gap:8px}
+}
+@media(max-width:640px){
+ .wrap>header.glass{flex-direction:column;align-items:flex-start;gap:10px;padding:14px 0}
+ header.glass .brand h1{font-size:23px}
+ header.glass .brand svg{width:28px;height:24px}
+ header.glass .hdr-right{width:100%;justify-content:space-between;gap:5px}
+ header.glass .hdr-right button,header.glass #historyBtn{min-height:42px;padding:7px 9px;font-size:13px;gap:5px}
+ header.glass .athleteSwitch{flex:1}
+}
+@media(max-width:380px){
+ header.glass #historyBtn svg{display:none}
+ header.glass .hdr-right button,header.glass #historyBtn{padding-inline:6px;font-size:12px}
+}
