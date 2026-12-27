@@ -12,7 +12,7 @@ function histDB() {
       for(const name of [HIST_STORE,'athletes'])if(!rq.result.objectStoreNames.contains(name))rq.result.createObjectStore(name,{keyPath:'id'});
     };
     rq.onblocked=()=>historyMessage('请关闭其他旧版 JumpMeter 标签页后重试。');
-    rq.onsuccess = () => res(rq.result); rq.onerror = () => rej(rq.error);
+    rq.onsuccess = () => {rq.result.onversionchange=()=>rq.result.close();res(rq.result)}; rq.onerror = () => rej(rq.error);
   });
 }
 async function histTx(mode, fn) {
@@ -26,7 +26,16 @@ async function histTx(mode, fn) {
   });
 }
 const histAll = () => histTx('readonly', st => st.getAll());
-const histPut = rec => histTx('readwrite', st => st.put(rec));
+// Check the owner in the same transaction as the write. A stale tab must
+// not reassign records transferred to another athlete.
+const histPut = rec => histTx('readwrite',st=>{
+  const get=st.get(rec.id);
+  get.onsuccess=()=>{
+    if(get.result&&(get.result.owner||'')!==rec.owner){st.transaction.abort();return}
+    if(get.result)rec.created_at=get.result.created_at;
+    try{st.put(rec)}catch{st.transaction.abort()}
+  };
+});
 const histDel = id => histTx('readwrite', st => st.delete(id));
 const histClearAll = (id) => histTx('readwrite',st=>{
   st.openCursor().onsuccess=e=>{const c=e.target.result;if(c){if((c.value.owner||'')===id)c.delete();c.continue();}};
@@ -41,17 +50,31 @@ function histSnapshotThumb() {
     return c.toDataURL('image/jpeg', 0.7);
   } catch { return null; }
 }
+let histPending=null,saveRevision=0,readRevision=0;
+function saveNotice(message,failed=false){
+  const el=$('jmSave');
+  if(!el)return;
+  el.hidden=!message;el.textContent=message;el.dataset.error=String(failed);
+  if(failed){
+    const retry=document.createElement('button');
+    retry.textContent='重试保存';
+    retry.onclick=()=>{scheduleHistorySave();flushHistorySave()};
+    el.append(' ',retry);
+  }
+}
 function scheduleHistorySave() {
+  saveRevision++;
+  saveNotice(currentFile&&jumps.some(j=>j.takeoff!=null&&j.landing>j.takeoff)?'正在保存到本机…':'');
   clearTimeout(histTimer);
   histTimer = setTimeout(flushHistorySave, 450);
 }
 function flushHistorySave() {
-  if (histTimer==null) return;
+  if (histTimer==null) return histPending;
   clearTimeout(histTimer);histTimer=null;
-  return saveHistory();
+  return saveHistory(saveRevision);
 }
-async function saveHistory() {
-  if (!currentFile || !jumps.some(j => j.takeoff != null && j.landing != null && j.landing > j.takeoff)) return;
+async function saveHistory(revision=saveRevision) {
+  if (!currentFile || !jumps.some(j => j.takeoff != null && j.landing != null && j.landing > j.takeoff)) return histPending;
   try {
     const rep = buildReport(false);
     if (!rep.jumps.length) return;
@@ -63,9 +86,25 @@ async function saveHistory() {
     const rec = { id: histId, owner:window.roster?.clip||'', body:window.roster?.snapshot, created_at: old ? old.created_at : now, updated_at: now, file: rep.video.file, fps: rep.video.fps,
                   fps_source: typeof fpsSource !== 'undefined' ? fpsSource : null, thumb: histThumb, manual_jumps: manual,
                   summary: rep.summary, jumps: rep.jumps, report: rep };
-    await histPut(rec);
-    await refreshHistory();
-  } catch (e) { console.warn('history save failed', e); historyMessage('本地保存失败，请在结果区导出 JSON。'); }
+    // Snapshot immediately, before any await can change the active clip.
+    const previous=histPending;
+    const job=(async()=>{
+      if(previous)await previous;
+      await histPut(rec);
+      if(revision===saveRevision&&histId===rec.id)saveNotice('✓ 已保存到本机');
+      await refreshHistory();
+    })().catch(e=>{
+      console.warn('history save failed',e);
+      if(revision===saveRevision&&histId===rec.id)saveNotice('保存失败，请重试或导出 JSON。',true);
+      historyMessage('本地保存失败，请在结果区导出 JSON。');
+    });
+    histPending=job;
+    await job;
+    if(histPending===job)histPending=null;
+  } catch(e){
+    console.warn('history snapshot failed',e);
+    if(revision===saveRevision)saveNotice('无法生成记录，请核对标记。',true);
+  }
 }
 const fmtDate = iso => { const d = new Date(iso); const p = n => String(n).padStart(2, '0');
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`; };
@@ -82,8 +121,9 @@ function historyForDisplay(rec) {
 }
 let allRecords=[];
 async function refreshHistory() {
-  try { allRecords = (await histAll()).map(historyForDisplay).sort((a, b) => a.created_at < b.created_at ? 1 : -1); }
-  catch { allRecords = []; $('historyNote').textContent = '这个浏览器不支持本地存储（IndexedDB），历史记录无法保存。'; }
+  const read=++readRevision;
+  try { const records=await histAll();if(read!==readRevision)return;allRecords = records.map(historyForDisplay).sort((a, b) => a.created_at < b.created_at ? 1 : -1); }
+  catch { if(read!==readRevision)return;allRecords = []; $('historyNote').textContent = '这个浏览器不支持本地存储（IndexedDB），历史记录无法保存。'; }
   histCache=allRecords.filter(r=>(r.owner||'')===(window.roster?.active||''));
   window.roster?.paint();
   $('historyCount').textContent = histCache.length || '';
@@ -226,7 +266,8 @@ function renderHistory(preferred='') {
       downloadText(`${(rec.file || 'jump').replace(/\.[^.]+$/, '')}_${rec.created_at.slice(0, 16).replace(/[:T]/g, '-')}.json`, JSON.stringify(rec.report, null, 2), 'application/json');
     } else if (b.dataset.act === 'del') {
       if (b.dataset.armed !== '1') { b.dataset.armed = '1'; b.textContent = '再点一次确认删除'; setTimeout(() => { b.dataset.armed = ''; b.textContent = '删除'; }, 3000); return; }
-      await histDel(id); if (id === histId) histId = null; await refreshHistory(); renderHistory();
+      await flushHistorySave();
+      await histDel(id); if (id === histId) {histId = null;saveNotice('当前记录已删除。');} await refreshHistory(); renderHistory();
     }
   });
 }
@@ -265,7 +306,7 @@ $('historyClear').onclick = async () => {
   const owner=window.roster?.active||'';
   if (b.dataset.armed !== '1'||b.dataset.owner!==owner) { b.dataset.owner=owner; b.dataset.armed = '1'; b.textContent = '再点一次确认清空'; setTimeout(() => { b.dataset.armed = ''; b.textContent = '清空本人记录'; }, 3000); return; }
   b.dataset.armed = ''; b.textContent = '清空本人记录';
-  await flushHistorySave(); await histClearAll(owner); if(owner===(window.roster?.clip||''))histId = null; await refreshHistory(); renderHistory();
+  await flushHistorySave(); await histClearAll(owner); if(owner===(window.roster?.clip||'')){histId = null;saveNotice('');} await refreshHistory(); renderHistory();
 };
 document.addEventListener('visibilitychange',()=>{ if(document.hidden)flushHistorySave(); });
 document.addEventListener('DOMContentLoaded', ()=>window.roster?window.roster.init():refreshHistory(), { once: true });

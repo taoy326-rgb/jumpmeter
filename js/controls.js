@@ -167,6 +167,9 @@ $('exportCSV').onclick = () => {
   if (!hasResults()) return;
   const rep = buildReport(false);
   const cols = [['跳次', j => j.index], ['专项',()=>protocolLabel(rep.protocol)], ['测量定义',()=>definitionNames[rep.protocol.definition]], ['跳跃高度_cm', j => j.jump_height_cm], ['滞空时间_ms', j => j.flight_time_ms],
+    ['等高起跳速度估算_m_s',j=>j.equal_height_takeoff_speed_m_s],
+    ['首次触地帧',j=>j.reactive?.first_contact_frame],['触地时间_ms',j=>j.reactive?.contact_ms],
+    ['触地下界_ms',j=>j.reactive?.min_ms],['触地上界_ms',j=>j.reactive?.max_ms],['RSI_m_s',j=>j.reactive?.rsi_m_s],
     ['计入统计', j => j.eligible ? '是' : '否'], ['未计入原因', j => j.exclusion_reason],
     ['原始估算_cm', j => j.raw_estimate_cm], ['可信度', j => j.confidence?.level],
     ['起跳帧', j => j.takeoff_frame], ['最高点帧', j => j.apex_frame], ['落地帧', j => j.landing_frame], ['起跳时间_s', j => j.takeoff_time_s],
@@ -285,7 +288,7 @@ setModeUI();
 $('markTakeoff').onclick = () => { pauseReview(); takeoffIdx = curIdx(); compute(); drawTimeline(); render(); };
 $('markLanding').onclick = () => { pauseReview(); landingIdx = curIdx(); compute(); drawTimeline(); render(); };
 document.addEventListener('keydown', e => {
-  if ($('clipDialog')?.open || $('athletes')?.open || (document.body.dataset.screen && document.body.dataset.screen!=='measure') || $('mCamera')?.open) return;
+  if ($('jmDialog')?.open || $('clipDialog')?.open || $('athletes')?.open || (document.body.dataset.screen && document.body.dataset.screen!=='measure') || $('mCamera')?.open) return;
   if (runningJob || ['INPUT','TEXTAREA','SELECT'].includes(e.target.tagName) || !video.src || !$('historyPanel').hidden || e.ctrlKey || e.metaKey || e.altKey) return;
   if (e.key === ' ' && ['BUTTON','SUMMARY'].includes(e.target.tagName)) return;
   const k = e.key.toLowerCase();
@@ -305,6 +308,7 @@ function compute() {
   apexInfo = jumpApex(sel >= 0 ? jumps[sel] : null, takeoffIdx, landingIdx); apexIdx = apexInfo ? apexInfo.idx : null;
   const rows = jumps.map(analyseJump);
   window.roster?.result(rows);
+  window.jumpLab?.render(rows);
   measurementNotes(rows[sel]); updateCues(rows[sel]);
   syncDesk(rows); renderJumps(rows); updateJumpNav(); scheduleHistorySave();
   $('reboundCheck').hidden=currentProtocol().type!=='DJ'||!rows[sel]?.valid;

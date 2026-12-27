@@ -29,6 +29,8 @@
         <button data-action="pick">${icon('album')}相册导入</button>
         <button data-action="camera">${icon('camera')}拍摄视频</button>
       </div>
+      <button id="jmInvite" data-duel>发起好友挑战 <span>同项目比一比　↗</span></button>
+      <details id="jmDemo"><summary>腾空实验室 · 差一帧影响多大？</summary></details>
       <button class="mResume" id="mResume" data-page="measure" hidden>返回当前测量 ${icon('arrow')}</button>
       <div id="mList"></div>
     </section>
@@ -41,20 +43,13 @@
       <section class="mBlock"><h3 id="myName">游客</h3><p id="myDetails"></p><button class="mPrimary" data-roster>运动员档案与切换</button><button data-insights>专项目标与训练趋势 →</button></section>
       <section class="mBlock"><h3>本机数据</h3><p>训练记录保存在当前浏览器，包含缩略图，不保存整段视频。换设备、地址或浏览器前请备份。</p>
         <button data-page="records">记录与备份 →</button></section>
-      <section class="mBlock"><h3>JumpMeter 18.1.5</h3>
+      <section class="mBlock"><h3>JumpMeter ${APP_VERSION.split('（')[0]}</h3>
         <p id="mOffline">联网打开 HTTPS 站点后，可从浏览器菜单添加到主屏幕。自动识别和转码可能需要联网。</p>
         <button id="mDesktop">切到电脑版</button></section>
     </section>
     <p id="mNotice" role="status"></p>`;
   let enabled=false,page='home',mode=isBoxMode()?'box_jump':'vertical_jump',pending=null;
-  const motion=`<svg class="mFlight" aria-hidden="true" viewBox="0 0 200 245" fill="none">
-    <defs><pattern id="mGrid" width="26" height="26" patternUnits="userSpaceOnUse"><path d="M26 0H0V26" stroke="#dafa75" stroke-opacity=".16"/></pattern></defs>
-    <path d="M0 0H200V245H0z" fill="url(#mGrid)"/>
-    <path d="M5 244Q60 97 119 90T210 195" stroke="#d7fc66" stroke-dasharray="4 5" opacity=".55"/>
-    <path d="M175 45v160m-4-156 4-4 4 4m-4 156h-8m8-40h-5m5-40h-8m8-40h-5" stroke="#e0fc86" opacity=".55"/>
-    <g stroke="#d7fc66" stroke-width="2" stroke-linecap="round" opacity=".48"><path d="M34 180l29-58M48 191l16-32M21 161l15-30"/></g>
-    <g transform="translate(98 121) rotate(10) scale(.97) translate(-388 -134)"><use href="#aerial"/></g>
-    <ellipse cx="93" cy="229" rx="50" ry="3" fill="#000" opacity=".42"/></svg>`;
+  const motion='<div class="jmArt" aria-hidden="true"></div>';
   const cm=v=>v==null?'—':v.toFixed(1);
   function refresh(){
     if(!enabled||!['home','data'].includes(page))return;
@@ -119,6 +114,11 @@
       else if (pairedReview()) video.currentTime=mediaTimeAt(pos+.5);
     }
     enabled=on;body.classList.toggle('mobileUI',on);
+    const demo=document.querySelector('.jmCalc');
+    if(demo){
+      if(on)$('jmDemo').append(demo);
+      else document.querySelector('#intro .guide').before(demo);
+    }
     if(on){
 
       $('chartPanel').open=false;

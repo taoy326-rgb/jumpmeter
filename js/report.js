@@ -23,6 +23,22 @@ function postureAt(idx) {
     ankle_angle_deg: { left: r1(ankleL), right: r1(ankleR) },
   };
 }
+// Ground contact is bounded by the frames either side of first and last
+// contact. Use motion time throughout (also covers variable-rate footage).
+function reactiveMetrics(j,row,protocol){
+  const mark=j.touchdown;
+  if(!mark||!['DJ','POGO'].includes(protocol.type)||mark.key!==protocolKey(protocol)||
+     mark.takeoff!==j.takeoff||mark.landing!==j.landing)return null;
+  const a=mark.frame,b=j.takeoff;
+  if(!Number.isInteger(a)||a<1||a>b||j.landing>=totalFrames())return null;
+  if(jumps.some(other=>other!==j&&other.takeoff!=null&&other.landing!=null&&other.landing>a&&other.takeoff<b))return null;
+  const lo=timeSpan(a,b),hi=timeSpan(a-1,b+1),t=(lo+hi)/2;
+  if(!Number.isFinite(t)||!(hi>lo&&lo>=0))return null;
+  // Product guardrail on temporal resolution, not a validated clinical cutoff.
+  const coarse=(hi-lo)/(2*t)>.200001;
+  return {first_contact_frame:a,contact_ms:r1(t*1000),min_ms:r1(lo*1000),max_ms:r1(hi*1000),
+    coarse,rsi_m_s:row.eligible&&!coarse?r1(row.jump_height_cm/100/t,3):null};
+}
 function analyseJump(j, i) {
   const F = fps();
   if (j.takeoff == null || j.landing == null || j.landing <= j.takeoff) return { index: i + 1, valid: false };
@@ -142,7 +158,10 @@ function analyseJump(j, i) {
   out.suspect = problems.length > 0;
   out.problems = problems; out.warnings = warnings;
   out.confidence = jumpConfidence(j, out, angleFree ? bc : null);
-  return scoreJump(out);
+  const scored=scoreJump(out);
+  scored.equal_height_takeoff_speed_m_s=!box&&scored.eligible?r1(G*ft.t/2,3):null;
+  scored.reactive=reactiveMetrics(j,scored,test);
+  return scored;
 }
 
 // One decision for UI, current exports and old history. A valid pair of marks
@@ -216,6 +235,7 @@ function summarizeJumps(rows) {
   const mid = Math.floor(heights.length / 2);
   const best = accepted.reduce((b, j) => (!b || j.jump_height_cm > b.jump_height_cm) ? j : b, null);
   return {
+    ...(typeof setMetrics==='function'?{within_set:setMetrics(rows)}:{}),
     jumps_detected: rows.length,
     jumps_included: heights.length,
     jumps_excluded: rows.length - heights.length,
