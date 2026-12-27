@@ -12,7 +12,7 @@
     album:'M3 4h18v16H3zM3 17l6-6 5 5 3-3 4 4M16 8h.1',
     camera:'M3 6h12v12H3zM15 10l6-3v10l-6-3',
     arrow:'M5 12h14m-6-6 6 6-6 6',
-    jump:'M4 20l5-15h4L8 20zM12 20l5-15h4l-5 15z'
+    jump:'M0 22l4-9h5l-4 9zM7 22l6-14h5l-6 14zM14 22l8-20h5l-8 20z'
   };
   const icon=k=>`<svg aria-hidden="true" viewBox="0 0 24 24"><path d="${icons[k]}"/></svg>`;
   const tabs={home:'首页',data:'数据',measure:'测量',records:'记录',me:'我的'};
@@ -26,10 +26,10 @@
       <label class="protocolFilter" hidden>专项筛选<select id="mProtocol"></select></label>
       <div id="mSummary"></div><div id="mAnalytics"></div>
       <div id="mActions">
-        <button data-action="pick">${icon('album')}相册导入</button>
+        <button data-action="pick">${icon('album')}导入视频</button>
         <button data-action="camera">${icon('camera')}拍摄视频</button>
       </div>
-      <button id="jmInvite" data-duel>发起好友挑战 <span>同项目比一比　↗</span></button>
+      <button id="jmInvite" data-duel><svg viewBox="0 0 24 24"><path d="M7 3h10v6a5 5 0 0 1-10 0zM7 5H3q0 7 5 7M17 5h4q0 7-5 7M12 14v6m-5 1h10"/></svg>好友挑战 <span>发起邀请　↗</span></button>
       <details id="jmDemo"><summary>腾空实验室 · 差一帧影响多大？</summary></details>
       <button class="mResume" id="mResume" data-page="measure" hidden>返回当前测量 ${icon('arrow')}</button>
       <div id="mList"></div>
@@ -63,10 +63,10 @@
     const last30=good.filter(r=>Date.parse(r.created_at)>=Date.now()-30*86400000).flatMap(r=>r.jumps.filter(j=>j.eligible).map(j=>j.jump_height_cm));
     const recentAvg=last30.length?last30.reduce((s,n)=>s+n,0)/last30.length:null;
     const metrics=`<div class="mMetrics">${[['测试次数',records.length],['有效跳次',count],['平均高度',cm(p?mean:null)]].map(([k,v])=>`<div><small>${k}</small><strong>${v}${k==='平均高度'&&good.length?'<small> cm</small>':''}</strong></div>`).join('')}</div>`;
-    const targetText=target?(best>=target?'已达到目标':best?'距目标 '+cm(target-best)+' cm':'目标 '+cm(target)+' cm'):'设置纵跳目标';
+    const targetText=target?(best>=target?'已达到目标':best?'距目标 '+cm(target-best)+' cm':'目标 '+cm(target)+' cm'):'设置个人目标';
     $('mSummary').innerHTML=`<section class="mHero">${motion}<div class="mHeroText">
-      <small>${name}　/　${best?'专项最佳':records.length&&!p?'未分类':'开始训练'}</small>
-      ${best?`<h2>${cm(best)}<em> cm</em></h2>`:`<h2>${records.length&&!p?'仅供回看':records.length?'等待有效<br>成绩':'测一测<br>你的弹跳'}</h2>`}
+      <small>${name}　/　${best?'专项最佳':records.length&&!p?'未分类':'JUMP TEST'}</small>
+      ${best?`<h2>${cm(best)}<em> cm</em></h2>`:`<h2>${records.length&&!p?'仅供回看':records.length?'等待有效<br>成绩':'这一跳，<br><strong>有多高？</strong>'}</h2>`}
       ${p||!records.length?`<button data-insights>${targetText} ↗</button>`:'<p>仅同专项比较</p>'}
       ${target&&best?`<progress aria-label="目标完成度" max="${target}" value="${Math.min(target,best)}"></progress>`:''}
       </div></section>${metrics}${good.length?`<p class="note">最近最佳 ${cm(good[0].summary.best_jump_cm)} cm　·　近 30 天均值 ${cm(recentAvg)} cm</p>`:''}`;

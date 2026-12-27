@@ -9,7 +9,7 @@ const G = 9.80665;
 let takeoffIdx = null, landingIdx = null;
 let jumps = [], sel = -1;   // all detected / added jumps: [{takeoff, landing}], sel = index being viewed
 let series = null;        // [{idx, foot, hip, lm}] from pose analysis
-const APP_VERSION = '18.2.0（腾空实验室）';
+const APP_VERSION = '18.2.1（腾空实验室）';
 const BOX_SCALE_LIMIT = 1.25; // ratio of projected leg lengths, not a calibrated distance
 console.info('[JumpMeter] version', APP_VERSION);
 let landmarker = null, landmarkerUsed = false, tsBase = 0, autoRunAfterLoad = false;   // VIDEO mode needs strictly increasing timestamps
