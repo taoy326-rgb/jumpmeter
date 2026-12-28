@@ -1,0 +1,130 @@
+/* RIMUP / 01 — arena, 02 — flight */
+:root{--court:#ff713a;--paper:#fff6e8;--panel:#181817;--rule:#ffffff20}
+:root[data-kit=flight]{--court:#d1ff49;--paper:#f3f9ed}
+body[data-phase=import]:not(.mobileUI),body.mobileUI[data-screen=home]{--accent:var(--court);background:#0c0c0c}
+.brand,.mBar button:first-child{color:var(--paper);gap:9px}
+.brand img,.mBar img{width:42px;height:38px}
+.brand h1,#mobileRoot .mBar button:first-child{font:italic 1000 31px/.95 Arial,sans-serif;letter-spacing:-2px;-webkit-text-stroke:1px}
+.brand b,#mobileRoot .mBar b{font:800 16px/1 system-ui;letter-spacing:1px;-webkit-text-stroke:0}
+#mobileRoot .mBar button:first-child{font-size:24px}
+.mBar img{width:32px;height:30px}
+#mobileRoot .mBar b{font-size:13px;margin-left:2px}
+body[data-phase=import]:not(.mobileUI) .desk{grid-template-rows:auto auto auto 1fr;gap:16px}
+body[data-phase=import] .rail{grid-row:3/5}
+#intro .jmCalc{grid-row:3}
+#intro .guide{grid-row:4}
+#intro .jmPoster,#mobileRoot .mHero{border-radius:18px}
+:root:not([data-kit=flight]) #intro .jmPoster,:root:not([data-kit=flight]) #mobileRoot .mHero{background:#0e0d0c}
+:root:not([data-kit=flight]) :is(#intro .jmPoster,#mobileRoot .mHero):before,
+:root:not([data-kit=flight]) .jmArt:before,:root:not([data-kit=flight]) .jmArt:after{display:none}
+:root:not([data-kit=flight]) #intro .jmPoster .jmArt,
+:root:not([data-kit=flight]) #mobileRoot .mHero .jmArt{
+  inset:0 0 0 auto;translate:none;aspect-ratio:auto;mix-blend-mode:normal;width:69%;height:100%;max-height:none;
+  background:url(arena.webp) 60% 32%/cover no-repeat;mask-image:linear-gradient(to right,transparent,#000 32%);
+}
+#intro .jmPoster{height:clamp(470px,38vw,660px)}
+#intro .intro-copy{margin-left:5%}
+#intro .intro-copy h2{font-size:clamp(65px,7.1vw,123px);line-height:1.07;margin:23px 0;color:var(--paper);letter-spacing:-.055em}
+#intro .intro-copy strong,#mobileRoot .mHero h2 strong,#intro .eyebrow{color:var(--court)}
+#intro .eyebrow{font-size:11px;letter-spacing:2px}
+#intro .launchRow button,#intro #quickFilm{border-radius:10px;height:52px}
+#intro #quickFilm{background:var(--court);color:#100c08}
+#intro #quickFilm:hover{background:var(--court);filter:brightness(1.11);box-shadow:0 8px 25px #0004}
+#intro .launchRow [data-duel]{background:#191919bd}
+#intro #jumpSettings{color:#d4cec8}
+.ruEdition{position:absolute;top:7%;left:45%;font:600 12px/1 monospace;letter-spacing:1px;color:#fff8}
+.ruEdition span{color:white}
+.ruTheme,#mobileRoot .mHero button.ruTheme{position:absolute;right:2%;bottom:5%;border:1px solid #fff4;background:#111b;color:white;font:600 12px/1.2 system-ui;backdrop-filter:blur(10px);border-radius:24px;padding:11px 16px}
+.ruTheme:hover,.ruTheme:focus-visible{border-color:var(--court)}
+.ruDock,#ruMobile{grid-column:1/-1;grid-row:2;display:grid;grid-template-columns:repeat(3,1fr);border:1px solid var(--rule);border-radius:16px;background:var(--panel);overflow:hidden}
+.ruDock button,#mobileRoot #ruMobile button{display:flex;flex-direction:column;align-items:start;justify-content:center;gap:7px;background:none;border:0;border-radius:0;padding:17px 8%;text-align:left;color:var(--paper);position:relative;min-width:0}
+.ruDock button+button,#mobileRoot #ruMobile button+button{border-left:1px solid var(--rule)}
+.ruDock button:hover,#mobileRoot #ruMobile button:active{background:#ffffff0a}
+.ruDock button span{font:600 13px system-ui;color:#bbb6b0}
+.ruDock button b{font:800 22px/1.25 system-ui;letter-spacing:-.025em}
+.ruDock button:after{position:absolute;right:6%;content:"";width:76px;height:66px;opacity:.8;background:no-repeat center/contain}
+.ruDock button:first-child:after{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 78 55'%3E%3Cpath stroke='%23ff713a' stroke-width='3' fill='none' d='M2 49L22 26 36 34 66 6M51 6H66V21'/%3E%3C/svg%3E")}
+.ruDock button:nth-child(2):after{background:repeating-linear-gradient(90deg,#ff713a 0 8px,transparent 8px 12px);clip-path:polygon(0 66%,15% 66%,15% 38%,30% 38%,30% 56%,46% 56%,46% 12%,61% 12%,61% 35%,76% 35%,76% 23%,90% 23%,90% 90%,0 90%)}
+.ruDock button:last-child:after{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 84 72'%3E%3Cg fill='none' stroke='%23ff713a' stroke-width='2.6' transform='rotate(-22 40 36)'%3E%3Ccircle cx='42' cy='36' r='29'/%3E%3Cpath d='M13 36H71M42 7V65M22 15Q44 36 22 57M62 15Q40 36 62 57'/%3E%3C/g%3E%3C/svg%3E")}
+#mobileRoot #ruMobile{margin:12px 0;border-radius:13px}
+#mobileRoot #ruMobile button{align-items:center;padding:14px 2px;font:650 14px system-ui}
+#mobileRoot #ruMobile button:last-child{color:var(--court)}
+#mobileRoot .mHero button.ruTheme{right:10px;bottom:10px;padding:9px 12px;font-size:11px}
+:root:not([data-kit=flight]) #mobileRoot .mHero .jmArt{width:83%;background-position:44% 30%;mask-image:linear-gradient(to right,transparent,#0008 29%,#000 52%)}
+#mobileRoot .mHero .mHeroText{position:relative;text-shadow:0 2px 14px #000}
+#mobileRoot .mHero .mHeroText button{color:#fff4e3;background:#111b;border-radius:8px;padding:8px}
+#mobileRoot .mHero .mHeroText small{color:var(--court)}
+#mobileRoot .mHero h2{font-weight:900}
+#mobileRoot .mBar .athleteSwitch{max-width:42%}
+.mobileUI[data-screen=home] #mobileRoot .mBar .athleteSwitch{background:#262322;color:var(--paper)}
+.mobileUI[data-screen=home] #mDashboard{display:flex!important;flex-direction:column}
+.mobileUI[data-screen=home] #mActions{order:-1}
+.mobileUI[data-screen=home] #mSummary,.mobileUI[data-screen=home] .mModes,.mobileUI[data-screen=home] .protocolFilter{order:-2}
+.mobileUI[data-screen=home] #mResume:not([hidden]){order:-1}
+body:not(.mobileUI):not([data-phase=import]) .ruDock{display:none}
+#ruReturn:not([hidden]){display:block;margin:0 0 12px auto;font-size:14px;padding:12px;color:var(--paper);background:#242424;border:1px solid var(--court)}
+#ruDialog{background:#141414;color:var(--paper);border:1px solid #393737;border-radius:22px;padding:0;width:min(92vw,560px);max-height:88dvh;overflow:auto;overscroll-behavior:contain;box-shadow:0 20px 100px #000a}
+#intro .jmCalc,#mobileRoot #jmDemo,#mobileRoot #jmInvite{--jm-lime:var(--court)}
+#airLine,#airMax{stroke:var(--court)}
+#airPeak{fill:var(--court)}
+#airEnd{stroke:var(--court)}
+#airFade stop{stop-color:var(--court)}
+#ruDialog::backdrop{background:#040404c4;backdrop-filter:blur(6px)}
+#ruDialog .ruHead{display:flex;justify-content:space-between;align-items:center;position:sticky;top:0;background:#141414;z-index:1;padding:20px 22px;border-bottom:1px solid var(--rule)}
+.ruHead small{color:var(--court);font:bold italic 12px Arial;letter-spacing:2px}
+#ruDialog h2{font:800 24px/1.25 system-ui;margin:4px 0 0}
+#ruDialog h3{font-size:16px;margin:16px 0 8px}
+.ruBody{padding:0 22px 22px}
+#ruDialog p,#ruDialog label{font-size:14px;line-height:1.65;color:#c6c3be;display:block;margin:12px 0}
+#ruDialog input,#ruDialog select,#ruDialog button{font:600 16px system-ui;color:#fff;background:#262626;border:1px solid var(--rule);border-radius:12px;min-height:46px;padding:9px 12px;max-width:100%;width:100%;min-width:0;box-sizing:border-box;margin:6px 0;color-scheme:dark}
+#ruDialog select{text-overflow:ellipsis}
+#ruDialog input[type=range]{padding:0;accent-color:var(--court)}
+#ruDialog button:hover{border-color:var(--court)}
+#ruDialog .ruHead button{width:44px;min-height:44px;padding:0;border-radius:50%;font-size:23px}
+#ruDialog .ruCta{background:var(--court);color:#121212}
+#ruDialog .ruMini{width:auto;font-size:13px;min-height:38px}
+#ruDialog .ruPair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+#ruDialog .ruRow{display:flex;align-items:center;justify-content:space-between;gap:8px;border-top:1px solid var(--rule);padding:12px 0;overflow-wrap:anywhere}
+#ruDialog .ruRow small{display:block;color:#bbb;font-size:12px}
+#ruDialog .ruRow b{font-variant-numeric:tabular-nums;white-space:nowrap}
+#ruDialog .ruBig{display:block;color:var(--court);font:italic 900 clamp(34px,10vw,56px)/1.15 Arial;letter-spacing:-.045em}
+#ruDialog .ruBig small{font:700 15px Arial;letter-spacing:0}
+#ruDialog .ruWeek{display:flex;align-items:end;gap:8px;margin:20px 0 8px}
+.ruWeek span{flex:1;text-align:center;color:#c8c5c2;font-size:11px}
+.ruWeek i{display:block;border-radius:4px;background:var(--court);margin:5px auto;max-width:36px;min-height:2px}
+#ruDialog [role=status]{color:var(--court)}
+#ruDialog .ruCode{background:white;border-radius:12px;width:144px;padding:7px;margin:15px auto}
+#ruDialog .ruCode svg{width:100%;display:block;height:auto}
+#ruDialog input[readonly]{font-size:12px}
+#ruDialog button:disabled{opacity:.5;cursor:default}
+@media(prefers-reduced-motion:no-preference){
+ :root:not([data-kit=flight]) #intro .jmPoster .jmArt,#mobileRoot .mHero .jmArt{animation:ruIn .68s ease-out both}
+ #ruDialog[open]{animation:ruOpen .22s ease-out}
+ @keyframes ruIn{from{opacity:.1;scale:1.04}to{opacity:1;scale:1}}
+ @keyframes ruOpen{from{opacity:.2;translate:0 12px}to{opacity:1;translate:0 0}}
+}
+@media(max-width:1080px){
+ .ruDock button:after{width:46px}
+ #intro .intro-copy p{max-width:210px}
+}
+@media(max-width:900px){
+ #intro .jmPoster{height:420px}
+ #intro .intro-copy h2{font-size:7.4vw}
+ #intro .launchRow button,#intro #quickFilm{padding:0 15px;height:45px}
+ .ruDock button:after{display:none}
+ .ruDock button b{font-size:18px}
+}
+@media(max-width:640px){
+ #intro .jmPoster{height:372px}
+ #intro .intro-copy h2{font-size:9vw;margin:18px 0}
+ #intro .eyebrow{font-size:9px;letter-spacing:1px}
+ .ruEdition{display:none}
+ .ruTheme{font-size:11px;right:6px;bottom:8px;padding:10px}
+ :root:not([data-kit=flight]) #intro .jmPoster .jmArt{width:87%;background-position:45% 50%;mask-image:linear-gradient(to right,transparent,#000 54%)}
+ .ruDock button{padding:13px 6%}
+ .ruDock button b{font-size:14px}
+ .ruDock button span{font-size:11px}
+ #ruDialog .ruHead{padding:14px 16px}
+ .ruBody{padding:0 16px 16px}
+}
+@media(max-width:360px){#mobileRoot .mBar b{display:none}#mobileRoot #ruMobile button{font-size:12px}}
