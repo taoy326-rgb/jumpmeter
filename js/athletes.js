@@ -35,7 +35,7 @@ window.roster=(()=>{
   async function init(){
     try{
       await reload();
-      try{active=get(localStorage.getItem('jm-active')).id;guest.height=Number(localStorage.getItem('jm-stature'))||null;}catch{}
+      try{active=get(localStorage.getItem(RimAccount.pref('jm-active'))??RimAccount.user?.id).id;guest.height=Number(localStorage.getItem(RimAccount.pref('jm-stature')))||null;}catch{}
       ready=true;
     }catch{guest.name='游客 · 存储不可用'}
     if(!currentFile)bindClip();
@@ -66,7 +66,7 @@ window.roster=(()=>{
   async function switchTo(id){
     await flushHistorySave();
     active=get(id).id;
-    try{localStorage.setItem('jm-active',active)}catch{}
+    try{localStorage.setItem(RimAccount.pref('jm-active'),active)}catch{}
     if(!currentFile)bindClip();
     histCache=[];$('histProtocol').value='';$('mProtocol').value='';
     await refreshHistory();box.close();
@@ -81,7 +81,7 @@ window.roster=(()=>{
     ${active?'<button id="aEdit">编辑资料</button><button id="aData">训练数据与目标</button><button id="aBackup">导出个人备份</button>':''}
     <button id="aImport">恢复个人备份</button>
     ${active?'<button class="danger" id="aRemove">删除档案</button>':''}
-    <p>本地档案不设密码。同一浏览器的使用者可以查看全部档案。个人备份包含资料和成绩，不含视频和缩略图。</p></section></div>`);
+    <p>同一账号内的档案不单独设密码。游客模式下的档案对本机使用者可见。个人备份包含资料和成绩，不含视频和缩略图。</p></section></div>`);
     box.querySelectorAll('[data-person]').forEach(btn=>btn.onclick=guard(()=>switchTo(btn.dataset.person)));
     $('aNew').onclick=()=>edit(null);
     $('aImport').onclick=()=>$('historyFile').click();

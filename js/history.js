@@ -3,13 +3,17 @@
 'use strict';
 // ---------- history: every measured session is kept in this browser (IndexedDB), video not stored ----------
 let histId = null, histThumb = null, histTimer = null, histCache = [];
-const HIST_DB = 'jumpmeter', HIST_STORE = 'history';
+const HIST_DB = (typeof RimAccount==='undefined'?'jumpmeter':RimAccount.dbName), HIST_STORE = 'history';
 function histDB() {
   return new Promise((res, rej) => {
     if (!window.indexedDB) return rej(new Error('no indexedDB'));
     const rq = indexedDB.open(HIST_DB, 2);
-    rq.onupgradeneeded = () => {
+    rq.onupgradeneeded = event => {
       for(const name of [HIST_STORE,'athletes'])if(!rq.result.objectStoreNames.contains(name))rq.result.createObjectStore(name,{keyPath:'id'});
+      if(!event.oldVersion&&typeof RimAccount!=='undefined'&&RimAccount.user){
+        const {id,name}=RimAccount.user;
+        rq.transaction.objectStore('athletes').add({id,name,goals:{},metrics:[],workouts:[]});
+      }
     };
     rq.onblocked=()=>historyMessage('请关闭其他旧版 JumpMeter 标签页后重试。');
     rq.onsuccess = () => {rq.result.onversionchange=()=>rq.result.close();res(rq.result)}; rq.onerror = () => rej(rq.error);

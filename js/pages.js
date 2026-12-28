@@ -4,7 +4,7 @@
 const body=document.body,one=s=>document.querySelector(s),esc=escHtml,L=RimLeague;
 const projects=rimCourt.projects,cards=projects.flatMap(g=>g[1]),groups=['power','reactive','sport'];
 const mobile=()=>body.classList.contains('mobileUI');
-const names={category:'项目选择',source:'导入视频',trend:'成绩走势',player:'个人能力卡',home:'主场',tests:'测试中心',test:'测试指南',measure:'测量工作台',training:'训练日记',data:'数据中心',arena:'竞技场',records:'历史记录',me:'我的',lab:'腾空实验室'};
+const names={login:'登录',register:'注册',category:'项目选择',source:'导入视频',trend:'成绩走势',player:'个人能力卡',home:'主场',tests:'测试中心',test:'测试指南',measure:'测量工作台',training:'训练日记',data:'数据中心',arena:'竞技场',records:'历史记录',me:'我的',lab:'腾空实验室'};
 const icons={
  home:'M3 10 12 3l9 7v11h-6v-7H9v7H3z',
  tests:'M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5m4-3 4-4 4 4m-4-4v9',
@@ -33,6 +33,7 @@ one('.mBar button').dataset.to='home';
 for(const parent of [one('.hdr-right'),one('.mBar')]){
  const b=document.createElement('button');b.className='pgProfile';b.setAttribute('aria-label','我的');b.dataset.to='me';b.innerHTML=icon('me')+'<span>我的</span>';parent.append(b);
 }
+RimAccount.header();
 const launch=one('.launchRow');
 launch.prepend(Object.assign(document.createElement('button'),{id:'pgStart'}));
 $('pgStart').dataset.to='tests';
@@ -156,8 +157,12 @@ function arena(){
  '<div><small>02　/　TEAM PLAY</small><h3>队内赛</h3><p>和队友进入实时房间。<br>也可以发起接力榜，分开测试。</p><button class="pgBtn primary ruTeamLabel" data-court="team">'+($('ruReturn').hidden?'创建比赛':'返回比赛')+'</button></div></div>';
 }
 function profile(){
- return head('home','ATHLETE　/　PROFILE','我的')+'<div class="pgSplit"><div class="pgPanel"><h3>'+esc(roster.displayName)+'</h3><p>切换运动员，分别查看各自的成绩、目标和训练日志。</p><button class="pgBtn primary" data-roster>运动员档案 '+icon('next')+'</button></div>'+
+ return head('home','ATHLETE　/　PROFILE','我的')+RimAccount.panel()+'<div class="pgSplit"><div class="pgPanel"><h3>'+esc(roster.displayName)+'</h3><p>切换运动员，分别查看各自的成绩、目标和训练日志。</p><button class="pgBtn primary" data-roster>运动员档案 '+icon('next')+'</button></div>'+
  '<div class="pgPanel"><h3>本机数据</h3><p>只在当前浏览器保存记录和缩略图。视频留在本机，更换设备前请导出备份。</p><div class="pgRow">'+btn('records','记录与备份')+btn('lab','腾空实验室')+'<button data-layout class="pgBtn">切到'+(mobile()?'电脑版':'手机版')+'</button></div></div></div>';
+}
+function account(){
+ const parent=history.state?.from==='me'?'me':'home';
+ return head(parent,'MY RIMUP',names[view])+RimAccount.screen(view==='register');
 }
 function paintPage(){
  RimShowcase.dispose();
@@ -177,8 +182,9 @@ function paintPage(){
    page.innerHTML=head('tests','FLIGHT LAB','腾空实验室')+'<div class="pgSplit"></div>';
    page.lastChild.append(calc,guide);return;
  }
- page.innerHTML=({home,tests,category,source,test:detail,training,data,player:results,trend:results,arena,me:profile})[view]?.()||'';
+ page.innerHTML=({home,login:account,register:account,tests,category,source,test:detail,training,data,player:results,trend:results,arena,me:profile})[view]?.()||'';
  if(view==='trend'||view==='player')RimShowcase.mount(displayed);
+ if(['me','login','register'].includes(view))RimAccount.mount();
 }
 const resume=document.createElement('button');
 resume.id='pgResume';resume.className='pgBtn';resume.dataset.to='measure';resume.textContent='继续当前测量　↗';
@@ -186,6 +192,7 @@ bar.before(resume);
 function refresh(){if(['training','data','trend','player','me','home'].includes(view))paintPage()}
 function go(next,opt={}){
  if(!Object.hasOwn(names,next))next='home';
+ if(RimAccount.user&&['login','register'].includes(next))next='me';
  if((runningJob||transcoding)&&next!=='measure')return;
  const old=view;
  if(old==='measure'&&next!=='measure'&&document.body.classList.contains('zoomed'))$('zoomVid').click();
@@ -257,7 +264,7 @@ function eventHandler(e){
  if(b.id==='historyBtn')return go('records');
  if(b.id==='historyClose')return back(history.state?.from==='trend'?'trend':'data');
  if(b.id==='jumpSettings')return measure();
- if(d.to)return go(d.to,{test:d.sport,group:d.group||(d.to==='test'?group:'')});
+ if(d.to)return go(d.to,{replace:['login','register'].includes(view)&&['login','register'].includes(d.to),test:d.sport,group:d.group||(d.to==='test'?group:'')});
  if(d.parent)return back(d.parent);
  if('filter' in d)return go('tests',{group:d.filter,replace:true});
  if(d.week)return go('training',{week:week+Number(d.week),replace:true});
