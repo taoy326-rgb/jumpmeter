@@ -4,7 +4,7 @@
 const body=document.body,one=s=>document.querySelector(s),esc=escHtml,L=RimLeague;
 const projects=rimCourt.projects,cards=projects.flatMap(g=>g[1]),groups=['power','reactive','sport'];
 const mobile=()=>body.classList.contains('mobileUI');
-const names={home:'主场',tests:'测试中心',test:'测试指南',measure:'测量工作台',training:'训练日记',data:'数据中心',arena:'竞技场',records:'历史记录',me:'我的',lab:'腾空实验室'};
+const names={category:'项目选择',source:'导入视频',trend:'成绩走势',player:'个人能力卡',home:'主场',tests:'测试中心',test:'测试指南',measure:'测量工作台',training:'训练日记',data:'数据中心',arena:'竞技场',records:'历史记录',me:'我的',lab:'腾空实验室'};
 const icons={
  home:'M3 10 12 3l9 7v11h-6v-7H9v7H3z',
  tests:'M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5m4-3 4-4 4 4m-4-4v9',
@@ -39,7 +39,7 @@ $('pgStart').dataset.to='tests';
 const calc=one('.jmCalc'),guide=one('#intro .guide');
 const labAnchor=document.createComment('lab anchor');
 calc.before(labAnchor);
-let view='',project='FREE',group='',week=0,trendKey='',recordKey='',recordMode=null,recordId='',depth=0;
+let view='',project='FREE',group='',week=0,trendKey='',recordKey='',recordMode=null,recordId='',depth=Number.isSafeInteger(history.state?.rim)?history.state.rim:0;
 const url=()=>new URL(location.href);
 const rule=id=>protocolValue(id==='RUN'?'FREE':id,'swing',id==='RUN'?'approach':'standing','both');
 const validId=id=>cards.some(c=>c[0]===id);
@@ -64,22 +64,40 @@ function art(id){
 const court='<svg class="courtLines" aria-hidden="true" viewBox="0 0 260 200" stroke="currentColor" stroke-width="2" fill="none"><path d="M8 8h244v184H8zM8 83h80v92H8M8 62h22a116 116 0 0 1 121 130M28 8v23a161 161 0 0 1 161 161M30 106v42"/><circle cx="88" cy="129" r="36"/><circle cx="44" cy="129" r="9"/><circle cx="252" cy="8" r="51"/></svg>';
 const wave='<svg class="courtLines" viewBox="0 0 260 170" fill="none" stroke="currentColor" aria-hidden="true">'+Array.from({length:13},(_,i)=>'<path stroke-width="2" d="M0 '+(125+i*5)+' Q60 '+(130-i*4)+' 100 '+(72+i*6)+'T170 '+(77+i*3)+' T260 '+(5+i*8)+'"/>').join('')+'</svg>';
 function home(){
- const w=L.weeks(roster.workouts);
  $('pgStart').innerHTML=(currentFile?'继续测量':'开始测试')+icon('next');
  $('pgStart').dataset.to=currentFile?'measure':'tests';
  $('quickFilm').lastChild.textContent=currentFile?'更换视频':'直接导入';
  one('#intro .intro-copy p').textContent=currentFile?'视频和已标记的帧仍在工作台。':'选一项测试，或直接导入你的起跳视频。';
  return '<div class="pgStrip"><b>探索跃场</b><span>EXPLORE　/　01 — 03</span>'+btn('tests','全部测试')+'</div><div class="pgGate">'+
- '<button data-to="tests" data-group="reactive">'+art('DJ')+'<small>01　/　REACTIVE</small><b>反应力量 <i>RSI</i></b><span>DJ · POGO　↗</span></button>'+
- '<button data-to="training">'+wave+'<small>02　/　TRAINING</small><b>训练日记</b><span>'+(w.n?'近 7 天 · '+w.n+' 次训练':'记录今天的训练')+'　↗</span></button>'+
+ '<button data-to="category" data-group="reactive">'+art('DJ')+'<small>01　/　REACTIVE</small><b>反应力量 <i>RSI</i></b><span>DJ · POGO　↗</span></button>'+
+ '<button class="sxTile" data-to="player"><small>02　/　PLAYER CARD</small><b>我的能力卡</b><span>专项最佳 · 保存海报　↗</span></button>'+
  '<button data-to="arena">'+court+'<small>03　/　ARENA</small><b>竞技场</b><span>好友挑战 · 队内赛　↗</span></button></div>';
 }
+const groupTitles=['垂直爆发力','反应力量 · RSI','专项跳跃'];
+function gateway(to,code,title,text,graphic,extra=''){
+ return '<button class="sxGate" data-to="'+to+'" '+extra+'>'+graphic+'<small>'+code+'</small><strong>'+title+'</strong><span>'+text+'</span>'+icon('next')+'</button>';
+}
 function tests(){
- const filters=['全部项目','垂直爆发力','反应力量 · RSI','专项跳跃'];
- return head('home','TEST LIBRARY　/　08','测试中心',btn('lab','腾空实验室'))+
- '<div class="pgFilters">'+filters.map((x,i)=>'<button data-filter="'+(groups[i-1]||'')+'" aria-pressed="'+(group===(groups[i-1]||''))+'">'+x+'</button>').join('')+'</div>'+
- '<div class="pgShelf">'+projects.map(([name,items],i)=>group&&group!==groups[i]?'':items.map(([id,code,title])=>
- '<button data-to="test" data-sport="'+id+'" class="pgTest g'+i+'"><small>'+name+'</small>'+art(id)+'<strong>'+code+'</strong><span>'+title+icon('next')+'</span></button>').join('')).join('')+'</div>';
+ return head('home','01　/　SELECT A CATEGORY','你想测什么？',btn('lab','腾空实验室'))+
+ '<div class="sxGates">'+
+ gateway('category','01　/　POWER',groupTitles[0],'原地跳多高？',art('CMJA'),'data-group="power"')+
+ gateway('category','02　/　REACTIVE',groupTitles[1],'触地后能多快弹起？',art('DJ'),'data-group="reactive"')+
+ gateway('category','03　/　SPORT',groupTitles[2],'助跑跳、跳箱',art('RUN'),'data-group="sport"')+'</div>';
+}
+function category(){
+ const i=groups.indexOf(group),items=projects[i][1];
+ return head(history.state?.from==='home'?'home':'tests','02　/　SELECT A TEST',groupTitles[i])+
+ '<div class="pgShelf sxShelf">'+items.map(([id,code,title])=>
+ '<button data-to="test" data-sport="'+id+'" class="pgTest g'+i+'"><small>'+title+'</small>'+art(id)+'<strong>'+code+'</strong><span>'+({FREE:'自选动作',CMJ:'双手叉腰',CMJA:'配合摆臂',SJ:'静止后起跳',DJ:'下落后快速反弹',POGO:'连续短触地',BOX:'跳上高台',RUN:'带助跑起跳'})[id]+icon('next')+'</span></button>').join('')+'</div>';
+}
+function source(){
+ const [,code,title]=cards.find(c=>c[0]===project);
+ return head('test','04　/　'+code,title+' · 导入视频')+
+ '<div class="sxSource"><div class="pgFeature '+(group==='reactive'?'lime':'')+'"><strong>'+code+'</strong>'+art(project)+'<span>RIMUP　/　VIDEO</span></div><div class="pgPanel"><h3>选择测试视频</h3><p>优先选用相机原片。视频在本机分析。</p>'+
+ (currentFile?'<p>选择新视频会替换工作台中的视频。已保存记录仍可查看。</p>':'')+
+ '<button class="pgBtn primary" data-pick>选择本机视频 '+icon('next')+'</button>'+
+ (mobile()?'<button class="pgBtn" data-film>现场拍摄</button>':'')+
+ (currentFile?'':'<button class="pgBtn" data-setup>'+(mobile()?'进入测量设置':'测量设置 / 扫码传片')+'</button>')+'</div></div>';
 }
 function detail(){
  const [id,code,title,hint]=cards.find(c=>c[0]===project);
@@ -88,13 +106,10 @@ function detail(){
  const steps=['手机固定在正侧方，拍到全身及脚下地面。优先使用 60 fps 以上的原片。',action[id]||hint,
  reactive?'核对起跳、落地帧并标记首次触地。'+(id==='DJ'?'确认本跳为反弹。':'')+'RSI = 跳高（米）÷ 触地时间（秒）。':
  box?'检查起跳和落箱帧。落点更高，使用上升时间估算，箱高仅供检查。':'核对最后一帧脚尖仍着地的画面，以及落地时首次接触地面的画面。'];
- return head('tests','TEST PROTOCOL　/　'+code,title)+
+ return head('category','03　/　'+code,title)+
  '<div class="pgSplit"><div class="pgFeature '+(reactive?'lime':'')+'"><strong>'+code+'</strong>'+art(id)+'<span>'+(reactive?'RSI　/　触地时间　/　跳高':box?'上升时间　/　跳高':'跳高　/　腾空时间')+'</span></div>'+
  '<div class="pgPanel"><h3>测试流程</h3><ol>'+steps.map((s,i)=>'<li><b>0'+(i+1)+'</b><p>'+s+'</p></li>').join('')+'</ol>'+
- (currentFile?'<p>导入新视频将替换当前视频。已保存的成绩仍可在历史记录中查看。</p>':'')+
- '<div class="pgRow"><button class="pgBtn primary" data-pick>导入视频 '+icon('next')+'</button>'+
- (mobile()?'<button class="pgBtn" data-film>现场拍摄</button>':'')+
- (currentFile?btn('measure','继续当前测量'):'<button class="pgBtn" data-setup>测量设置'+(mobile()?'':' / 扫码传片')+'</button>')+'</div></div></div>';
+ '<div class="pgRow"><button class="pgBtn primary" data-to="source" data-sport="'+id+'">准备测量 '+icon('next')+'</button></div></div></div>';
 }
 function training(){
  const now=new Date();now.setDate(now.getDate()-week*7);
@@ -109,22 +124,32 @@ function training(){
 }
 const cm=n=>Number.isFinite(n)?n.toFixed(1):'—';
 function data(){
+ return head('home','PERFORMANCE　/　'+esc(roster.displayName),'数据中心')+
+ '<div class="sxGates">'+
+ gateway('trend','01　/　PROGRESS','成绩走势','按项目查看跳高与 RSI',wave)+
+ gateway('player','02　/　PLAYER CARD','个人能力卡','保存专项最佳海报','','data-photo')+
+ gateway('records','03　/　ARCHIVE','历史记录',histCache.length+' 条记录 · 备份与恢复',court)+'</div>';
+}
+let displayed=null;
+function results(){
  const protocols=new Map();
  for(const r of histCache){
    const p=validProtocol(r.report?.protocol,r.report?.mode);
    if(p)protocols.set(protocolKey(p),p);
  }
  if(!protocols.has(trendKey))trendKey=protocols.keys().next().value||'';
- const p=protocols.get(trendKey);
- const header=head('home','PERFORMANCE　/　'+esc(roster.displayName),'数据中心',btn('records','历史记录 · '+histCache.length));
- if(!p)return header+empty('还没有专项成绩','完成一次测量，或在历史记录中恢复个人备份。')+'<div class="pgRow"><button class="pgBtn" data-insights>专项目标与身体数据</button><button class="pgBtn" data-court="trend">专项趋势</button></div>';
+ displayed=protocols.get(trendKey);
+ const p=displayed;
+ const menu=p?'<select id="pgProtocol" aria-label="选择数据专项">'+[...protocols].map(([k,v])=>'<option value="'+esc(k)+'" '+(k===trendKey?'selected':'')+'>'+esc(protocolLabel(v))+'</option>').join('')+'</select>':'';
+ if(view==='player')return head(['home','trend'].includes(history.state?.from)?history.state.from:'data','PLAYER CARD　/　RIMUP','个人能力卡')+RimShowcase.player(p,menu);
+ const header=head('data','PROGRESS　/　'+esc(roster.displayName),'成绩走势');
+ const tools='<div class="pgRow pgControls">'+menu+'<button class="pgBtn" data-insights>目标与身体数据</button><button class="pgBtn" data-court="trend">专项基线分析</button></div>';
+ if(!p)return header+empty('还没有专项成绩','完成一次测试，或从历史记录中恢复备份。')+tools;
  const {pb,baseline,sessions}=L.stats(histCache,p),latest=sessions[0];
- const recent=sessions.slice(0,10).reverse(),max=Math.max(...recent.map(x=>x.cm),1);
- return header+'<div class="pgRow pgControls"><select id="pgProtocol" aria-label="选择数据专项">'+[...protocols].map(([k,v])=>'<option value="'+esc(k)+'" '+(k===trendKey?'selected':'')+'>'+esc(protocolLabel(v))+'</option>').join('')+'</select><button class="pgBtn" data-court="trend">专项趋势</button><button class="pgBtn" data-insights>目标与身体数据 '+icon('next')+'</button></div>'+
- '<div class="pgSplit"><div class="pgPanel"><h3>专项最佳</h3><div class="pgNumber">'+cm(pb)+'<small> cm</small></div><p>'+(latest?'最近一次最佳 '+cm(latest.cm)+' cm · '+sessions.length+' 次有效测试':'暂时没有计入的跳次')+'</p>'+
- (recent.length?'<div class="pgBars">'+recent.map(x=>'<div><b>'+cm(x.cm)+'</b><i style="height:'+Math.round(125*x.cm/max)+'px"></i>'+L.day(new Date(x.at)).slice(5)+'</div>').join('')+'</div>':'')+
- '<p>'+(baseline===null?'累计 4 次同条件的有效测试后显示个人基线。':'此前 '+Math.min(5,sessions.length-1)+' 次最佳值的中位数为 '+cm(baseline)+' cm。')+'</p></div>'+
- '<div class="pgPanel"><h3>最近测试</h3>'+histCache.map((r,i)=>[r,i]).filter(([r])=>protocolKey(validProtocol(r.report?.protocol,r.report?.mode))===trendKey).slice(0,6).map(([r,i])=>'<button class="pgLine" data-row="'+i+'"><span>'+esc(fmtDate(r.created_at))+'<small>'+esc(r.file||'查看详情')+'</small></span><b>'+(r.summary?.best_jump_cm!=null?cm(r.summary.best_jump_cm)+' cm':'查看参考值')+' ↗</b></button>').join('')+'</div></div>';
+ return header+tools+'<div class="pgSplit">'+RimShowcase.chart(p)+
+ '<div class="pgPanel"><h3>专项最佳</h3><div class="pgNumber">'+cm(pb)+'<small> cm</small></div><p>'+(latest?'最近一次最佳 '+cm(latest.cm)+' cm · '+sessions.length+' 次有效测试':'暂时没有计入的跳次')+'</p>'+
+ '<p>'+(baseline===null?'累计 4 次同条件有效测试后显示个人基线。':'前 '+Math.min(5,sessions.length-1)+' 次最佳值的中位数为 '+cm(baseline)+' cm。')+'</p>'+
+ btn('player','生成个人能力卡','primary')+'<h3>最近测试</h3>'+histCache.map((r,i)=>[r,i]).filter(([r])=>protocolKey(validProtocol(r.report?.protocol,r.report?.mode))===trendKey).slice(0,3).map(([r,i])=>'<button class="pgLine" data-row="'+i+'"><span>'+esc(fmtDate(r.created_at))+'</span><b>'+(r.summary?.best_jump_cm!=null?cm(r.summary.best_jump_cm)+' cm':'查看参考值')+' ↗</b></button>').join('')+'</div></div>';
 }
 function arena(){
  return head('home','COMPETE　/　RIMUP','竞技场')+'<div class="pgDuel"><div>'+court+'<small>01　/　HEAD TO HEAD</small><h3>好友挑战</h3><p>设定目标高度，发链接给好友。<br>同一动作，看看谁先过线。</p><button class="pgBtn primary" data-invite>发起挑战 '+icon('next')+'</button></div>'+
@@ -135,7 +160,8 @@ function profile(){
  '<div class="pgPanel"><h3>本机数据</h3><p>只在当前浏览器保存记录和缩略图。视频留在本机，更换设备前请导出备份。</p><div class="pgRow">'+btn('records','记录与备份')+btn('lab','腾空实验室')+'<button data-layout class="pgBtn">切到'+(mobile()?'电脑版':'手机版')+'</button></div></div></div>';
 }
 function paintPage(){
- const active=({test:'tests',measure:'tests',lab:'tests',records:'data'})[view]||view;
+ RimShowcase.dispose();
+ const active=({test:'tests',measure:'tests',lab:'tests',records:'data',source:'tests',category:'tests',trend:'data',player:'data'})[view]||view;
  document.querySelectorAll('#mobileNav button,#topPages button').forEach(b=>b.setAttribute('aria-current',b.dataset.to===active?'page':'false'));
  $('pgResume').hidden=!currentFile||view==='measure'||view==='home';
  bar.hidden=view!=='measure';
@@ -144,19 +170,20 @@ function paintPage(){
  }
  page.hidden=view==='measure';
  if(view==='records'){
-   page.innerHTML=head('data','SESSION ARCHIVE','历史记录');
+   page.innerHTML=head(history.state?.from==='trend'?'trend':'data','SESSION ARCHIVE','历史记录');
    return;
  }
  if(view==='lab'){
    page.innerHTML=head('tests','FLIGHT LAB','腾空实验室')+'<div class="pgSplit"></div>';
    page.lastChild.append(calc,guide);return;
  }
- page.innerHTML=({home,tests,test:detail,training,data,arena,me:profile})[view]?.()||'';
+ page.innerHTML=({home,tests,category,source,test:detail,training,data,player:results,trend:results,arena,me:profile})[view]?.()||'';
+ if(view==='trend'||view==='player')RimShowcase.mount(displayed);
 }
 const resume=document.createElement('button');
 resume.id='pgResume';resume.className='pgBtn';resume.dataset.to='measure';resume.textContent='继续当前测量　↗';
 bar.before(resume);
-function refresh(){if(['training','data','me','home'].includes(view))paintPage()}
+function refresh(){if(['training','data','trend','player','me','home'].includes(view))paintPage()}
 function go(next,opt={}){
  if(!Object.hasOwn(names,next))next='home';
  if((runningJob||transcoding)&&next!=='measure')return;
@@ -164,24 +191,27 @@ function go(next,opt={}){
  if(old==='measure'&&next!=='measure'&&document.body.classList.contains('zoomed'))$('zoomVid').click();
  if(old==='lab'&&page.contains(calc)){labAnchor.after(calc);$('intro').append(guide)}
  if(next!=='measure'){pauseReview();if(old==='measure')flushHistorySave()}
- if(next==='test'){
+ if(next==='test'||next==='source'){
    project=opt.test;
    if(!validId(project))next='tests';
  }
  group=groups.includes(opt.group)?opt.group:'';
+ if(next==='category'&&!group)next='tests';
+ if(next==='tests'&&group)next='category';
+ if(next==='test'||next==='source')group=groups[projects.findIndex(([,items])=>items.some(c=>c[0]===project))];
  if(next==='training')week=Math.max(0,Math.min(520,Number.parseInt(opt.week,10)||0));
  view=body.dataset.view=next;
  const u=url();
  for(const k of ['view','test','group','week'])u.searchParams.delete(k);
  if(view!=='home')u.searchParams.set('view',view);
- if(view==='test')u.searchParams.set('test',project);
- if(['tests','test'].includes(view)&&group)u.searchParams.set('group',group);
+ if(view==='test'||view==='source')u.searchParams.set('test',project);
+ if(view==='category'&&group)u.searchParams.set('group',group);
  if(week&&view==='training')u.searchParams.set('week',week);
  if(!opt.pop&&location.href!==u.href){
    const replace=opt.replace||!old;
    try{history[replace?'replaceState':'pushState']({rim:replace?depth:depth+1,from:replace?history.state?.from:old},'',u);if(!replace)depth++}catch{}
  }
- document.title='RIMUP 跃场 · '+(view==='test'?cards.find(x=>x[0]===project)[2]:names[view]);
+ document.title='RIMUP 跃场 · '+(view==='test'?cards.find(x=>x[0]===project)[2]:view==='category'?groupTitles[groups.indexOf(group)]:names[view]);
  if(mobile())mobileUI.go(view==='measure'?'measure':'home');
  else if(!$('historyPanel').hidden)openHistory(false);
  if(view==='records'){
@@ -204,13 +234,14 @@ function fromUrl(pop){
 }
 function measure(){go('measure')}
 function onFile(){
- if(view==='test')rimCourt.apply(rule(project));
+ if(view==='test'||view==='source')rimCourt.apply(rule(project));
  measure();
 }
-window.rimPages={measure,onFile,refresh,selected:()=>view==='data'&&trendKey?histCache.find(r=>protocolKey(r.report?.protocol)===trendKey)?.report?.protocol:null,layout:()=>fromUrl(true)};
+window.rimPages={measure,onFile,refresh,selected:()=>view==='trend'&&trendKey?histCache.find(r=>protocolKey(r.report?.protocol)===trendKey)?.report?.protocol:null,layout:()=>fromUrl(true)};
 function back(parent){
  if(depth>0&&history.state?.from===parent)history.back();
- else if(parent==='tests'&&view==='test')go('tests',{group});
+ else if(parent==='category')go('category',{group});
+ else if(parent==='test')go('test',{test:project});
  else go(parent);
 }
 function eventHandler(e){
@@ -224,7 +255,7 @@ function eventHandler(e){
  e.preventDefault();e.stopPropagation();
  if(runningJob||transcoding)return;
  if(b.id==='historyBtn')return go('records');
- if(b.id==='historyClose')return back('data');
+ if(b.id==='historyClose')return back(history.state?.from==='trend'?'trend':'data');
  if(b.id==='jumpSettings')return measure();
  if(d.to)return go(d.to,{test:d.sport,group:d.group||(d.to==='test'?group:'')});
  if(d.parent)return back(d.parent);
@@ -242,7 +273,7 @@ function eventHandler(e){
 }
 document.addEventListener('click',eventHandler,true);
 document.addEventListener('click',e=>{
- if(view==='data'&&e.target.closest('[data-insights]')&&trendKey&&$('aKey')){
+ if(view==='trend'&&e.target.closest('[data-insights]')&&trendKey&&$('aKey')){
   const select=$('aKey');
   if([...select.options].some(o=>o.value===trendKey)){
     select.value=trendKey;select.dispatchEvent(new Event('change'));
