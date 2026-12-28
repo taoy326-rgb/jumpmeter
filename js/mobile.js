@@ -20,11 +20,12 @@
   const nav=document.createElement('nav');nav.id='mobileNav';nav.setAttribute('aria-label','主导航');body.append(nav);
   nav.innerHTML=Object.entries(tabs).map(([k,v])=>`<button data-page="${k}"><span>${icon(k)}</span>${v}</button>`).join('');
   el.innerHTML=`
-    <div class="mBar"><button data-page="home">${icon('jump')}JumpMeter</button><button class="athleteSwitch" data-roster>游客 ▾</button></div>
+    <div class="mBar"><button data-page="home"><img src="css/rim.svg" alt="">RIMUP <b>跃场</b></button><button class="athleteSwitch" data-roster>游客 ▾</button></div>
     <section id="mDashboard">
       <div class="mModes"><button data-mode="vertical_jump">纵跳</button><button data-mode="box_jump">跳箱</button></div>
       <label class="protocolFilter" hidden>专项筛选<select id="mProtocol"></select></label>
       <div id="mSummary"></div><div id="mAnalytics"></div>
+      <div id="ruMobile"><button data-court="trend">专项趋势</button><button data-court="load">训练日志</button><button data-court="team" class="ruTeamLabel">队内赛</button></div>
       <div id="mActions">
         <button data-action="pick">${icon('album')}导入视频</button>
         <button data-action="camera">${icon('camera')}拍摄视频</button>
@@ -66,10 +67,10 @@
     const targetText=target?(best>=target?'已达到目标':best?'距目标 '+cm(target-best)+' cm':'目标 '+cm(target)+' cm'):'设置个人目标';
     $('mSummary').innerHTML=`<section class="mHero">${motion}<div class="mHeroText">
       <small>${name}　/　${best?'专项最佳':records.length&&!p?'未分类':'JUMP TEST'}</small>
-      ${best?`<h2>${cm(best)}<em> cm</em></h2>`:`<h2>${records.length&&!p?'仅供回看':records.length?'等待有效<br>成绩':'这一跳，<br><strong>有多高？</strong>'}</h2>`}
+      ${best?`<h2>${cm(best)}<em> cm</em></h2>`:`<h2>${records.length&&!p?'仅供回看':records.length?'等待有效<br>成绩':'下一跳，<br><strong>刷新自己</strong>'}</h2>`}
       ${p||!records.length?`<button data-insights>${targetText} ↗</button>`:'<p>仅同专项比较</p>'}
       ${target&&best?`<progress aria-label="目标完成度" max="${target}" value="${Math.min(target,best)}"></progress>`:''}
-      </div></section>${metrics}${good.length?`<p class="note">最近最佳 ${cm(good[0].summary.best_jump_cm)} cm　·　近 30 天均值 ${cm(recentAvg)} cm</p>`:''}`;
+      </div><button class="ruTheme" aria-label="切换主场主题">切换主场　⇄</button></section>${metrics}${good.length?`<p class="note">最近最佳 ${cm(good[0].summary.best_jump_cm)} cm　·　近 30 天均值 ${cm(recentAvg)} cm</p>`:''}`;
     $('mResume').hidden=!currentFile;
     $('mAnalytics').hidden=page!=='data';
     if(page==='data')roster.chart($('mAnalytics'),p,records);

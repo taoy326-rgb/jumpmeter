@@ -123,7 +123,7 @@ window.roster=(()=>{
       if([guest,...people].some(p=>p.id!==a?.id&&p.name===data.name))throw Error('昵称已存在，请换一个昵称');
       const metrics=[...(a?.metrics||[])];
       if(['height','weight','span','reach'].some(k=>a?.[k]!==data[k]))metrics.push({at:new Date().toISOString(),height:data.height,weight:data.weight,span:data.span,reach:data.reach});
-      const p={...data,id:a?.id||uid(),goals:a?.goals||{},metrics};
+      const p={...data,id:a?.id||uid(),goals:a?.goals||{},metrics,workouts:a?.workouts||[]};
       await tx(s=>s.put(p));await reload();await switchTo(p.id);
     });
   }
@@ -239,7 +239,7 @@ window.roster=(()=>{
       if(!validProtocol({type,start,leg,arms,definition},type==='BOX'?'box_jump':'vertical_jump')||!Number.isFinite(v)||v<1||v>250)throw Error('目标数据无效');
       goals[k]=v;
     }
-    const a={...clean(p),id:p.id,metrics,goals};
+    const a={...clean(p),id:p.id,metrics,goals,workouts:RimLeague.log(p.workouts)};
     const records=data.records.length?readHistoryBackup(data.records).map((r,i)=>{
       const {height,weight,span,reach}=clean({...data.records[i].body,name:'x'});
       return {...r,owner:a.id,body:{height,weight,span,reach}};
@@ -261,5 +261,23 @@ window.roster=(()=>{
       pauseReview();if(ev.target.closest('[data-roster]'))menu();else insights();
     }
   });
-  return {init,bindClip,paint,move,restore,goal,result,chart,get active(){return active},get clip(){return clip},get snapshot(){return snapshot}};
+  async function workout(owner,x,remove=false){
+    if(!ready||!owner||active!==owner)throw Error('请先选择个人档案');
+    const p=me(),item=RimLeague.entry(x);
+    let saved;
+    await tx(store=>{
+      const req=store.get(owner);
+      req.onsuccess=()=>{
+        const row=req.result;
+        if(!row)return;
+        const prior=row.workouts||[];
+        if(!remove&&prior.length>=10000)return;
+        saved=remove?prior.filter(w=>w.id!==item.id):[item,...prior];
+        store.put({...row,workouts:saved});
+      };
+    });
+    if(!saved)throw Error('档案已变更或记录已满，请刷新并检查备份。');
+    p.workouts=saved;
+  }
+  return {init,bindClip,paint,move,restore,goal,result,chart,workout,get workouts(){return me().workouts||[]},get displayName(){return me().name},get active(){return active},get clip(){return clip},get snapshot(){return snapshot}};
 })();

@@ -126,6 +126,7 @@ async function refreshHistory() {
   catch { if(read!==readRevision)return;allRecords = []; $('historyNote').textContent = '这个浏览器不支持本地存储（IndexedDB），历史记录无法保存。'; }
   histCache=allRecords.filter(r=>(r.owner||'')===(window.roster?.active||''));
   window.roster?.paint();
+  window.rimCourt?.refresh();
   $('historyCount').textContent = histCache.length || '';
   window.mobileUI?.refresh();
   if (!$('historyPanel').hidden) renderHistory();

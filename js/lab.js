@@ -188,7 +188,7 @@ if(typeof document!=='undefined')(()=>{
       try{await navigator.clipboard.writeText(field.value);$('jmMessage').textContent='挑战链接已复制'}
       catch{field.focus();field.select();$('jmMessage').textContent='请手动复制选中的链接。'}
     };
-    if($('jmSend'))$('jmSend').onclick=()=>navigator.share({title:'JumpMeter 好友挑战',url:field.value}).catch(e=>{if(e.name!=='AbortError')$('jmMessage').textContent='请改用复制链接。'});
+    if($('jmSend'))$('jmSend').onclick=()=>navigator.share({title:'RIMUP 跃场 · 好友挑战',url:field.value}).catch(e=>{if(e.name!=='AbortError')$('jmMessage').textContent='请改用复制链接。'});
   }
   function invite(){
     show('发起好友挑战',`<form id="jmForm"><label>双脚原地纵跳<select id="jmType">${['CMJ','CMJA','SJ'].map(k=>'<option value="'+k+'">'+protocols[k][0]+'</option>').join('')}</select></label><p id="jmRule"></p><label>目标高度（cm）<input id="jmCM" type="number" required min="1" max="250" step="0.1" value="50" inputmode="decimal"></label><button class="jmPrimary">生成邀请</button></form>`);
@@ -224,28 +224,41 @@ if(typeof document!=='undefined')(()=>{
   }
   addEventListener('hashchange',receive);receive();
 
-  function card(r,p){
+  async function card(r,p){
     if(!good(r))return;
     const h=r.jump_height_cm,box=p.type==='BOX',share=!box&&h>=.1&&h<=250;
     show('我的成绩卡',`<canvas id="jmPrint" width="1080" height="1350"></canvas>
-      <div class="jmFiles"><a download="JumpMeter-${fixed(h)}cm.png" hidden>保存图片</a><button id="jmNative" hidden>分享图片</button></div>
+      <div class="jmFiles"><a download="RIMUP-${fixed(h)}cm.png" hidden>保存图片</a><button id="jmNative" hidden>分享图片</button></div>
       ${share?challengeForm(p,h):'<p>匿名成绩卡不包含视频及个人资料。</p>'}`);
     if(share)bindShare();
     const c=$('jmPrint'),ctx=c.getContext('2d'),a=dlg.querySelector('a'),btn=$('jmNative');
-    const ink='#101915',lime='#d6fa68';
+    const arena=document.documentElement.dataset.kit==='arena';
+    const ink=arena?'#12110f':'#101915',lime=arena?'#ff713a':'#d6fa68';
     const fill=(x,y,w,d,color)=>{ctx.fillStyle=color;ctx.fillRect(x,y,w,d)};
     function text(s,x,y,size,color=ink,weight=700,max=950){
       ctx.fillStyle=color;ctx.font=weight+' '+size+'px Arial, sans-serif';ctx.fillText(s,x,y,max);
     }
-    fill(0,0,1080,1350,lime);
-    fill(60,67,46,46,ink);text('↗',62,103,42,lime);
-    text('JumpMeter',124,106,54);text('JUMP LAB    /    18.2',700,103,30);
-    fill(60,154,960,3,ink);
-    text(title(p),60,246,42);
-    if(art.naturalWidth)ctx.drawImage(art,508,265,546,676);
-    text('第 '+r.index+' 跳   /   '+(box?'上升时间法':'视频估算'),60,426,30);
-    text(fixed(h),42,637,211,ink,900,480);text('cm',65,720,68);
-    text(new Date().toLocaleDateString('zh-CN'),65,893,34);
+    let photo=null;
+    if(arena&&/^https?:$/.test(location.protocol)){
+      const image=new Image();image.src='css/arena.webp';
+      try{await image.decode();photo=image}catch{}
+      if(!c.isConnected||!dlg.open)return;
+    }
+    fill(0,0,1080,1350,photo?ink:lime);
+    const fg=photo?'#fff5e5':ink;
+    if(photo){
+      ctx.drawImage(photo,0,167,1208,805);
+      const shade=ctx.createLinearGradient(0,0,760,0);
+      shade.addColorStop(0,'#0e0c0bf7');shade.addColorStop(.48,'#0e0c0bca');shade.addColorStop(1,'#0e0c0b00');
+      fill(0,166,1080,807,shade);
+    }else if(art.naturalWidth)ctx.drawImage(art,508,265,546,676);
+    fill(60,67,46,46,photo?lime:ink);text('↗',62,103,42,photo?ink:lime);
+    text('RIMUP  跃场',124,106,54,fg);text('下一跳，刷新自己',745,103,32,fg);
+    fill(60,154,960,3,photo?lime:ink);
+    text(title(p),60,246,40,fg,700,490);
+    text('第 '+r.index+' 跳   /   '+(box?'上升时间法':'视频估算'),60,426,30,fg);
+    text(fixed(h),42,637,211,photo?lime:ink,900,480);text('cm',65,720,68,fg);
+    text(new Date().toLocaleDateString('zh-CN'),65,893,34,fg);
     fill(0,972,1080,378,ink);
     const time=box?r.box_jump?.ascent_time_ms:r.flight_time_ms;
     [[box?'上升时间':'腾空时间',Number.isFinite(time)?Math.round(time)+' ms':'—'],
