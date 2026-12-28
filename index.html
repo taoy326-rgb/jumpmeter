@@ -42,10 +42,11 @@
           </div>
           <button id="jumpSettings" aria-controls="cardSetup"><svg viewBox="0 0 24 24"><path d="M3 7h3m4 0h11M3 17h11m4 0h3"/><circle cx="8" cy="7" r="2"/><circle cx="16" cy="17" r="2"/></svg><span>测试设置</span>⌄</button>
         </div>
-        <div class="jmArt" aria-hidden="true"></div>
+        <div class="ruArena" aria-hidden="true"></div><div class="jmArt" aria-hidden="true"></div>
         <div class="ruEdition" aria-hidden="true"><span>01</span> / 02</div>
-        <button type="button" class="ruTheme" aria-label="切换主场主题">主场　/　烈焰　⇄</button>
+        <div class="ruSwitcher"><button type="button" class="ruTheme" aria-label="切换主场主题">主场　/　烈焰　⇄</button><button type="button" class="ruPause" aria-label="暂停轮播">Ⅱ</button></div>
       </div>
+      <section class="ruTests" aria-label="测试中心"></section>
       <div class="ruDock">
         <button data-court="trend"><span>专项最佳　↗</span><b id="ruPB">查看趋势</b></button>
         <button data-court="load"><span>7 天训练负荷　＋</span><b id="ruLoad">记录训练</b></button>
@@ -157,11 +158,12 @@
           <button id="markLanding">设为落地帧 <kbd>L</kbd><small>把当前帧设为落地：第一帧脚尖碰到地面</small></button>
         </div>
       <section id="jmContact" hidden>
-          <b>反弹测试 · 首次触地</b>
+          <b>RSI · 首次触地</b>
           <p>回到本跳起跳前，找出脚从空中第一次触地的画面。确认中途没有再腾空。</p>
           <button id="jmSeek" class="ghost">回看触地</button>
           <button id="jmMark" class="ghost">标记当前帧</button>
           <button id="jmClear" class="ghost">清除</button>
+          <button class="ghost" id="reboundCheck" hidden>确认本跳为触地后的反弹</button>
           <p role="status" id="jmTiming"></p>
         </section>
       <details class="tool-extra" id="chartPanel" open>
@@ -201,7 +203,7 @@
         <label>测试项目<select id="testType">
           <option value="FREE">自由纵跳</option><option value="CMJ">CMJ · 叉腰反向跳</option>
           <option value="CMJA">CMJA · 摆臂反向跳</option><option value="SJ">SJ · 静蹲跳</option>
-          <option value="DJ">DJ · 下落反弹跳</option><option value="POGO">POGO · 连续弹跳</option>
+          <option value="DJ">DJ · 下落反弹跳 / RSI</option><option value="POGO">POGO · 连续弹跳 / RSI</option>
         </select></label>
         <label>起跳方式<select id="testStart"><option value="standing">原地</option><option value="approach">助跑</option></select></label>
         <label>起跳脚<select id="testLeg"><option value="both">双脚</option><option value="left">左脚</option><option value="right">右脚</option></select></label>
@@ -290,7 +292,6 @@
       <div class="hero-main">
         <div class="hero-h"><h2>测量结果</h2></div>
         <div class="label" id="heroLabel">垂直弹跳高度</div>
-        <button class="ghost" id="reboundCheck" hidden>确认本跳为触地后的反弹</button>
         <div class="hero-status" id="heroStatus"></div>
         <div id="height" aria-live="polite" aria-atomic="true" role="status" class="empty">—<small>cm</small></div>
         <p id="personalResult" class="note"></p>
