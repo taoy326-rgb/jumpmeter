@@ -193,6 +193,7 @@
     url.searchParams.set('ui',on?'mobile':'desktop');
     try{history.replaceState(history.state,'',url.href)}catch{}
     layout(on);
+    window.rimPages?.layout();
     if(on)sync(jumps.map(analyseJump));
   }
   $('mDesktop').onclick=()=>chooseLayout(false);
