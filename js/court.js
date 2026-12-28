@@ -35,7 +35,7 @@ function schedule(){
   clearTimeout(timer);
   if(paused||motion.matches||document.hidden)return;
   timer=setTimeout(()=>{
-    const cover=document.querySelector(document.body.classList.contains('mobileUI')?'.mHero':'.jmPoster');
+    const cover=document.querySelector(document.body.dataset.view?'.jmPoster':document.body.classList.contains('mobileUI')?'.mHero':'.jmPoster');
     const rect=cover?.getBoundingClientRect();
     if(rect?.height&&rect.bottom>0&&rect.top<innerHeight&&!document.querySelector('dialog[open]')&&
        (!document.body.classList.contains('mobileUI')||document.body.dataset.screen==='home')){
@@ -100,6 +100,8 @@ for(const center of centers){
 }
 restart();
 function selected(){
+  const displayed=window.rimPages?.selected();
+  if(displayed)return displayed;
   if(document.body.classList.contains('mobileUI')){
     const plan=window.mobileUI.plan();
     if(plan)return plan;
@@ -111,14 +113,19 @@ function selected(){
   }
   return currentProtocol();
 }
+let session=null;
 function refresh(){
   const p=currentProtocol(),s=L.stats(histCache,p),w=L.weeks(roster.workouts);
+  window.rimPages?.refresh();
+  // A deep-linked room can open before the active athlete's records have loaded.
+  if(session?.board&&dialog.open&&$('ruRows')&&!$('ruName')&&
+     L.stats(histCache,session.board.p).sessions.some(x=>L.score(Math.round(x.cm*10))))renderRoom(session);
   selection(document.body.classList.contains("mobileUI")&&window.mobileUI.plan()||p);
   $('ruPB').textContent=s.pb?cm(s.pb)+' cm':'查看趋势';
   $('ruPB').parentElement.title=protocolLabel(p);
   $('ruLoad').textContent=w.n?w.current+' AU':'记录训练';
 }
-window.rimCourt={refresh,selection,apply};
+window.rimCourt={refresh,selection,apply,projects};
 $('cardSetup').addEventListener('change',refresh);refresh();
 function trend(){
   const ps=new Map();
@@ -169,7 +176,6 @@ function training(){
   });
 }
 // Room data never contains a video, local record id, or athlete identity.
-let session=null;
 function labels(){
   document.querySelectorAll('.ruTeamLabel').forEach(b=>b.textContent=session?'返回比赛':b.tagName==='B'?'创建房间':'队内赛');
   $('ruReturn').hidden=!session;
@@ -326,10 +332,11 @@ function renderRoom(s){
       if(['standing','approach'].includes(p.start))$('testStart').value=p.start;
       setModeUI();document.querySelector('#mobileRoot [data-mode=vertical_jump]').click();
       try{localStorage.setItem('jm-mode',isBoxMode()?'box':'cmj')}catch{}
-  $('cardSetup').dispatchEvent(new Event('change',{bubbles:true}));
+      $('cardSetup').dispatchEvent(new Event('change',{bubbles:true}));
     }
     dialog.close();
-    if(document.body.classList.contains('mobileUI'))mobileUI.go('measure');
+    if(window.rimPages)window.rimPages.measure();
+    else if(document.body.classList.contains('mobileUI'))mobileUI.go('measure');
     else if(!currentFile)$('file').click();
     else $('cardVideo').scrollIntoView({block:'start'});
   };

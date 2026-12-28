@@ -220,7 +220,7 @@ if(typeof document!=='undefined')(()=>{
       if(['standing','approach'].includes(p.start))$('testStart').value=p.start;
       setModeUI();
       document.querySelector('#mobileRoot [data-mode=vertical_jump]').click();
-      duel=incoming;banner();dlg.close();
+      duel=incoming;banner();dlg.close();window.rimPages?.measure();
   }
   addEventListener('hashchange',receive);receive();
 
