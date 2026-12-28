@@ -24,12 +24,12 @@
     <section id="mDashboard">
       <div class="mModes"><button data-mode="vertical_jump">纵跳</button><button data-mode="box_jump">跳箱</button></div>
       <label class="protocolFilter" hidden>专项筛选<select id="mProtocol"></select></label>
-      <div id="mSummary"></div><div id="mAnalytics"></div>
-      <div id="ruMobile"><button data-court="trend">专项趋势</button><button data-court="load">训练日志</button><button data-court="team" class="ruTeamLabel">队内赛</button></div>
+      <div id="mSummary"></div><section class="ruTests" aria-label="测试中心"></section><div id="mAnalytics"></div>
       <div id="mActions">
         <button data-action="pick">${icon('album')}导入视频</button>
         <button data-action="camera">${icon('camera')}拍摄视频</button>
       </div>
+      <div id="ruMobile"><button data-court="trend">专项趋势</button><button data-court="load">训练日志</button><button data-court="team" class="ruTeamLabel">队内赛</button></div>
       <button id="jmInvite" data-duel><svg viewBox="0 0 24 24"><path d="M7 3h10v6a5 5 0 0 1-10 0zM7 5H3q0 7 5 7M17 5h4q0 7-5 7M12 14v6m-5 1h10"/></svg>好友挑战 <span>发起邀请　↗</span></button>
       <details id="jmDemo"><summary>腾空实验室 · 差一帧影响多大？</summary></details>
       <button class="mResume" id="mResume" data-page="measure" hidden>返回当前测量 ${icon('arrow')}</button>
@@ -50,16 +50,21 @@
     </section>
     <p id="mNotice" role="status"></p>`;
   let enabled=false,page='home',mode=isBoxMode()?'box_jump':'vertical_jump',pending=null;
-  const motion='<div class="jmArt" aria-hidden="true"></div>';
+  let nextTest=null;
+  const motion='<div class="ruArena" aria-hidden="true"></div><div class="jmArt" aria-hidden="true"></div>';
   const cm=v=>v==null?'—':v.toFixed(1);
   function refresh(){
     if(!enabled||!['home','data'].includes(page))return;
-    const {rows:records,p,mean}=groupRecords(histCache.filter(r=>historyModeOf(r)===mode),$('mProtocol'),protocolKey(currentProtocol()));
+    const plan=nextTest||currentProtocol(),home=page==='home';
+    if(home)mode=plan.type==='BOX'?'box_jump':'vertical_jump';
+    const key=protocolKey(plan);
+    const group=groupRecords(histCache.filter(r=>historyModeOf(r)===mode&&(!home||protocolKey(r.report?.protocol)===key)),$('mProtocol'),key);
+    const {rows:records,mean}=group,p=home?plan:group.p;
     const good=p?records.filter(r=>Number.isFinite(r.summary?.best_jump_cm)):[];
     const best=good.reduce((a,r)=>Math.max(a,r.summary.best_jump_cm),0)||null;
     const count=records.reduce((a,r)=>a+(r.summary?.jumps_included||0),0);
     const target=roster.goal(p||currentProtocol());
-    const name=historyNames[mode];
+    const name=home?protocolLabel(plan).split(' · ')[0]:historyNames[mode];
     el.querySelectorAll('[data-mode]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.mode===mode)));
     const last30=good.filter(r=>Date.parse(r.created_at)>=Date.now()-30*86400000).flatMap(r=>r.jumps.filter(j=>j.eligible).map(j=>j.jump_height_cm));
     const recentAvg=last30.length?last30.reduce((s,n)=>s+n,0)/last30.length:null;
@@ -70,7 +75,8 @@
       ${best?`<h2>${cm(best)}<em> cm</em></h2>`:`<h2>${records.length&&!p?'仅供回看':records.length?'等待有效<br>成绩':'下一跳，<br><strong>刷新自己</strong>'}</h2>`}
       ${p||!records.length?`<button data-insights>${targetText} ↗</button>`:'<p>仅同专项比较</p>'}
       ${target&&best?`<progress aria-label="目标完成度" max="${target}" value="${Math.min(target,best)}"></progress>`:''}
-      </div><button class="ruTheme" aria-label="切换主场主题">切换主场　⇄</button></section>${metrics}${good.length?`<p class="note">最近最佳 ${cm(good[0].summary.best_jump_cm)} cm　·　近 30 天均值 ${cm(recentAvg)} cm</p>`:''}`;
+      </div><div class="ruSwitcher"><button class="ruTheme" aria-label="切换主场主题">切换主场　⇄</button><button type="button" class="ruPause" aria-label="暂停轮播">Ⅱ</button></div></section>${metrics}${good.length?`<p class="note">最近最佳 ${cm(good[0].summary.best_jump_cm)} cm　·　近 30 天均值 ${cm(recentAvg)} cm</p>`:''}`;
+    window.rimCourt?.selection(plan);
     $('mResume').hidden=!currentFile;
     $('mAnalytics').hidden=page!=='data';
     if(page==='data')roster.chart($('mAnalytics'),p,records);
@@ -99,6 +105,7 @@
       if(next!=='measure')flushHistorySave();
     }
     if(next==='measure'){
+      nextTest=null;
       sizeStage();
       if(video.duration)render();
       if(currentFile)mode=isBoxMode()?'box_jump':'vertical_jump';
@@ -126,17 +133,18 @@
       $('timelineInfo').textContent=currentFile?'展开查看时间轴':'等待载入视频';
       go(currentFile?'measure':'home');
     }else{
-      delete body.dataset.screen;$('chartPanel').open=true;
+      delete body.dataset.screen;nextTest=null;window.rimCourt?.refresh();$('chartPanel').open=true;
       sizeStage();if(video.duration)render();window.scrollTo(0,0);
     }
   }
   function applyModeChoice(){
-    if((mode==='box_jump')!==isBoxMode())$(mode==='box_jump'?'boxMode':'modeCmj').click();
+    if(nextTest)window.rimCourt.apply(nextTest);
+    nextTest=null;
   }
   function action(e){
     const b=e.target.closest('button');if(!b||runningJob||transcoding)return;
     if(b.dataset.page){if(b.dataset.page==='measure'&&!currentFile)applyModeChoice();go(b.dataset.page);}
-    if(b.dataset.mode){mode=b.dataset.mode;refresh();}
+    if(b.dataset.mode){mode=b.dataset.mode;if(page!=='data')nextTest=null;refresh();}
     if(b.dataset.record){
       go('records');
       const row=Array.from($('historyList').querySelectorAll('details')).find(r=>r.dataset.id===b.dataset.record);
@@ -164,7 +172,10 @@
     if(!enabled)return;
     if(currentFile!==autoFile)autoFile=null;
     if(pending===currentFile){
-      pending=null; $('boxMode').checked=mode==='box_jump';$('modeCmj').checked=!isBoxMode();setModeUI();
+      pending=null;
+      if(nextTest&&page==='home')window.rimCourt.apply(nextTest);
+      nextTest=null;
+      mode=isBoxMode()?'box_jump':'vertical_jump';
     }
     go('measure');
   }
@@ -187,7 +198,15 @@
   $('mDesktop').onclick=()=>chooseLayout(false);
   $('useMobile').onclick=()=>chooseLayout(true);
   $('mProtocol').onchange=refresh;
-  window.mobileUI={loaded,refresh,sync,go,chooseGroup(key){$('mProtocol').value=key;},
+  window.mobileUI={loaded,refresh,sync,go,
+    plan(){return page==='home'?nextTest||currentProtocol():null},
+    prepare(p){
+      // Do not reclassify the active clip when a new import is cancelled.
+      nextTest=currentFile?p:null;
+      if(!currentFile)window.rimCourt.apply(p);
+      refresh();
+    },
+    chooseGroup(key){$('mProtocol').value=key;},
     record(f,run){pending=f;autoFile=run?f:null;loadFile(f);},
     ready(f){if(enabled&&page==='measure'&&f===autoFile){autoFile=null;$('auto').click();}},
     finished(){if(enabled&&page==='measure'&&jumps.length)$('result').scrollIntoView({block:'start'});}

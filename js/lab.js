@@ -91,7 +91,7 @@ if(typeof document!=='undefined')(()=>{
     const m=r.reactive;
     $('jmClear').hidden=!m;
     $('jmTiming').textContent=m?'首次触地 #'+m.first_contact_frame+' · 触地约 '+m.contact_ms+' ms（'+m.min_ms+' – '+m.max_ms+' ms）'+
-      (m.coarse?'。帧间范围过宽，请用更高帧率复测。':m.rsi_m_s==null?'。仅有效跳次计算 RSI。':' · RSI '+m.rsi_m_s.toFixed(2)+' m/s'):'未标记 · 暂不计算 RSI';
+      (m.coarse?'。帧间范围过宽，请用更高帧率复测。':m.rsi_m_s==null?(p.type==='DJ'&&!r.rebound_confirmed?'。请确认这次反弹，再查看 RSI。':'。仅有效跳次计算 RSI，请检查成绩提示。'):' · RSI '+m.rsi_m_s.toFixed(2)+' m/s'):'未标记 · 暂不计算 RSI';
   }
   $('jmSeek').onclick=()=>{
     if(runningJob||transcoding||contact.hidden)return;

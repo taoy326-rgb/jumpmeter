@@ -1,4 +1,5 @@
 /* RIMUP / 01 — arena, 02 — flight */
+@property --court{syntax:"<color>";inherits:true;initial-value:#ff713a}
 :root{--court:#ff713a;--paper:#fff6e8;--panel:#181817;--rule:#ffffff20}
 :root[data-kit=flight]{--court:#d1ff49;--paper:#f3f9ed}
 body[data-phase=import]:not(.mobileUI),body.mobileUI[data-screen=home]{--accent:var(--court);background:#0c0c0c}
@@ -9,19 +10,11 @@ body[data-phase=import]:not(.mobileUI),body.mobileUI[data-screen=home]{--accent:
 #mobileRoot .mBar button:first-child{font-size:24px}
 .mBar img{width:32px;height:30px}
 #mobileRoot .mBar b{font-size:13px;margin-left:2px}
-body[data-phase=import]:not(.mobileUI) .desk{grid-template-rows:auto auto auto 1fr;gap:16px}
-body[data-phase=import] .rail{grid-row:3/5}
-#intro .jmCalc{grid-row:3}
-#intro .guide{grid-row:4}
+body[data-phase=import]:not(.mobileUI) .desk{grid-template-rows:auto auto auto auto 1fr;gap:16px}
+body[data-phase=import] .rail{grid-row:4/6}
+#intro .jmCalc{grid-row:4}
+#intro .guide{grid-row:5}
 #intro .jmPoster,#mobileRoot .mHero{border-radius:18px}
-:root:not([data-kit=flight]) #intro .jmPoster,:root:not([data-kit=flight]) #mobileRoot .mHero{background:#0e0d0c}
-:root:not([data-kit=flight]) :is(#intro .jmPoster,#mobileRoot .mHero):before,
-:root:not([data-kit=flight]) .jmArt:before,:root:not([data-kit=flight]) .jmArt:after{display:none}
-:root:not([data-kit=flight]) #intro .jmPoster .jmArt,
-:root:not([data-kit=flight]) #mobileRoot .mHero .jmArt{
-  inset:0 0 0 auto;translate:none;aspect-ratio:auto;mix-blend-mode:normal;width:69%;height:100%;max-height:none;
-  background:url(arena.webp) 60% 32%/cover no-repeat;mask-image:linear-gradient(to right,transparent,#000 32%);
-}
 #intro .jmPoster{height:clamp(470px,38vw,660px)}
 #intro .intro-copy{margin-left:5%}
 #intro .intro-copy h2{font-size:clamp(65px,7.1vw,123px);line-height:1.07;margin:23px 0;color:var(--paper);letter-spacing:-.055em}
@@ -34,9 +27,7 @@ body[data-phase=import] .rail{grid-row:3/5}
 #intro #jumpSettings{color:#d4cec8}
 .ruEdition{position:absolute;top:7%;left:45%;font:600 12px/1 monospace;letter-spacing:1px;color:#fff8}
 .ruEdition span{color:white}
-.ruTheme,#mobileRoot .mHero button.ruTheme{position:absolute;right:2%;bottom:5%;border:1px solid #fff4;background:#111b;color:white;font:600 12px/1.2 system-ui;backdrop-filter:blur(10px);border-radius:24px;padding:11px 16px}
-.ruTheme:hover,.ruTheme:focus-visible{border-color:var(--court)}
-.ruDock,#ruMobile{grid-column:1/-1;grid-row:2;display:grid;grid-template-columns:repeat(3,1fr);border:1px solid var(--rule);border-radius:16px;background:var(--panel);overflow:hidden}
+.ruDock,#ruMobile{grid-column:1/-1;grid-row:3;display:grid;grid-template-columns:repeat(3,1fr);border:1px solid var(--rule);border-radius:16px;background:var(--panel);overflow:hidden}
 .ruDock button,#mobileRoot #ruMobile button{display:flex;flex-direction:column;align-items:start;justify-content:center;gap:7px;background:none;border:0;border-radius:0;padding:17px 8%;text-align:left;color:var(--paper);position:relative;min-width:0}
 .ruDock button+button,#mobileRoot #ruMobile button+button{border-left:1px solid var(--rule)}
 .ruDock button:hover,#mobileRoot #ruMobile button:active{background:#ffffff0a}
@@ -49,8 +40,6 @@ body[data-phase=import] .rail{grid-row:3/5}
 #mobileRoot #ruMobile{margin:12px 0;border-radius:13px}
 #mobileRoot #ruMobile button{align-items:center;padding:14px 2px;font:650 14px system-ui}
 #mobileRoot #ruMobile button:last-child{color:var(--court)}
-#mobileRoot .mHero button.ruTheme{right:10px;bottom:10px;padding:9px 12px;font-size:11px}
-:root:not([data-kit=flight]) #mobileRoot .mHero .jmArt{width:83%;background-position:44% 30%;mask-image:linear-gradient(to right,transparent,#0008 29%,#000 52%)}
 #mobileRoot .mHero .mHeroText{position:relative;text-shadow:0 2px 14px #000}
 #mobileRoot .mHero .mHeroText button{color:#fff4e3;background:#111b;border-radius:8px;padding:8px}
 #mobileRoot .mHero .mHeroText small{color:var(--court)}
@@ -98,9 +87,8 @@ body:not(.mobileUI):not([data-phase=import]) .ruDock{display:none}
 #ruDialog input[readonly]{font-size:12px}
 #ruDialog button:disabled{opacity:.5;cursor:default}
 @media(prefers-reduced-motion:no-preference){
- :root:not([data-kit=flight]) #intro .jmPoster .jmArt,#mobileRoot .mHero .jmArt{animation:ruIn .68s ease-out both}
  #ruDialog[open]{animation:ruOpen .22s ease-out}
- @keyframes ruIn{from{opacity:.1;scale:1.04}to{opacity:1;scale:1}}
+
  @keyframes ruOpen{from{opacity:.2;translate:0 12px}to{opacity:1;translate:0 0}}
 }
 @media(max-width:1080px){
@@ -119,8 +107,6 @@ body:not(.mobileUI):not([data-phase=import]) .ruDock{display:none}
  #intro .intro-copy h2{font-size:9vw;margin:18px 0}
  #intro .eyebrow{font-size:9px;letter-spacing:1px}
  .ruEdition{display:none}
- .ruTheme{font-size:11px;right:6px;bottom:8px;padding:10px}
- :root:not([data-kit=flight]) #intro .jmPoster .jmArt{width:87%;background-position:45% 50%;mask-image:linear-gradient(to right,transparent,#000 54%)}
  .ruDock button{padding:13px 6%}
  .ruDock button b{font-size:14px}
  .ruDock button span{font-size:11px}
@@ -128,3 +114,69 @@ body:not(.mobileUI):not([data-phase=import]) .ruDock{display:none}
  .ruBody{padding:0 16px 16px}
 }
 @media(max-width:360px){#mobileRoot .mBar b{display:none}#mobileRoot #ruMobile button{font-size:12px}}
+/* Two persistent layers keep the image and the type in place across fades. */
+.ruArena{position:absolute;inset:0;z-index:-1;pointer-events:none;background:#0e0d0c}
+.ruArena:before{content:"";position:absolute;inset:0 0 0 auto;width:69%;background:url(arena.webp) 60% 32%/cover no-repeat;mask-image:linear-gradient(to right,transparent,#000 32%)}
+#mobileRoot .ruArena:before{width:83%;background-position:44% 30%;mask-image:linear-gradient(to right,transparent,#0008 29%,#000 52%)}
+:root[data-kit=flight] .ruArena,:root:not([data-kit=flight]) .jmArt{opacity:0}
+.ruSwitcher{position:absolute;z-index:2;right:2%;bottom:5%;display:flex;gap:6px}
+.ruSwitcher button,#mobileRoot .mHero .ruSwitcher button{display:grid;place-items:center;position:static;min-height:40px;border:1px solid #fff4;background:#111c;color:white;font:600 12px/1.2 system-ui;backdrop-filter:blur(10px);border-radius:24px;padding:0 14px}
+.ruSwitcher .ruPause,#mobileRoot .mHero .ruPause{min-width:40px;padding:0}
+.ruSwitcher button[hidden],#mobileRoot .mHero .ruSwitcher button[hidden]{display:none}
+.ruSwitcher button:hover,.ruSwitcher button:focus-visible{border-color:var(--court)}
+#mobileRoot .ruSwitcher{right:9px;bottom:9px;gap:4px}
+#mobileRoot .mHero .ruSwitcher button{font-size:11px;padding:0 9px}
+@media(prefers-reduced-motion:no-preference){
+ .ruArena,#intro .jmPoster .jmArt,#mobileRoot .mHero .jmArt{transition:opacity 1.15s ease-in-out}
+ :root{transition:--court 1.15s ease-in-out}
+ #intro .intro-copy h2{transition:color 1s}
+ .ruGroup button,#mobileRoot .ruGroup button{transition:none}
+}
+.ruTests{grid-column:1/-1;grid-row:2;order:-1;min-width:0}
+.ruTestTitle,.ruGroup h3,.ruTests output{display:flex;align-items:center}
+.ruTestTitle{gap:12px;margin:4px 0 12px}
+.ruTestTitle strong{font:850 22px/1.25 system-ui;letter-spacing:-.03em}
+.ruTestTitle span{font:italic 800 12px/1 Arial,sans-serif;letter-spacing:.1em;color:#a4a49e}
+.ruGrid{display:grid;grid-template-columns:2fr 1fr 1fr;gap:16px}
+.ruGroup{min-width:0}
+.ruGroup h3,#mobileRoot .ruGroup h3{gap:7px;font:650 13px/1.25 system-ui;color:#cdcac4;margin:0 0 8px}
+.ruGroup h3:before{content:"";height:11px;width:4px;background:var(--court);transform:skew(-15deg)}
+.ruGroup>div{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:6px}
+.ruGroup button,#mobileRoot .ruGroup button{position:relative;text-align:left;display:grid;gap:5px;color:#f6f3ed;background:#1b1b1a;border:1px solid #ffffff1c;border-radius:12px;padding:12px;min-width:0}
+.ruGroup button b{font:italic 1000 clamp(19px,1.7vw,29px)/1 Arial,sans-serif;letter-spacing:-.035em}
+.ruGroup button span{font:550 13px/1.35 system-ui;white-space:nowrap}
+.ruGroup button:hover,.ruGroup button:focus-visible{border-color:var(--court)}
+.ruGroup button[aria-pressed=true],#mobileRoot .ruGroup button[aria-pressed=true]{background:var(--court);color:#151310;border-color:var(--court)}
+.ruGroup button[aria-pressed=true]:after{content:"";position:absolute;right:10px;top:10px;width:7px;height:7px;background:currentColor;border-radius:50%}
+.ruTests output{margin:10px 0 0;line-height:1.55;color:#d3d2cd;font-size:14px}
+body[data-screen=data] .ruTests,body[data-screen=home] :is(.mModes,#mDashboard>.protocolFilter){display:none!important}
+#mobileRoot .ruTests{margin:14px 0}
+#mobileRoot .ruTestTitle strong{font-size:19px}
+#mobileRoot .ruGrid{grid-template-columns:1fr 1fr;gap:12px 9px}
+#mobileRoot .ruGroup:first-child{grid-column:1/-1}
+#mobileRoot .ruGroup button{padding:10px 5px;gap:4px;text-align:center}
+#mobileRoot .ruGroup button span{font-size:clamp(10px,3vw,13px)}
+#mobileRoot .ruGroup button b{font-size:clamp(16px,4.6vw,23px)}
+#mobileRoot .ruGroup button:after{width:5px;height:5px;top:5px;right:5px}
+#mobileRoot .ruTests output{font-size:13px;min-height:3.1em}
+body[data-screen=home] .mMetrics{display:none}
+body[data-screen=home] #mSummary>.note{display:none}
+#jmContact #reboundCheck:not([hidden]){color:#ddff83;border-color:#95bd49}
+@media(max-width:1150px){
+ .ruGrid{gap:10px}
+ .ruGroup button{padding:10px 7px}
+ .ruGroup button span{font-size:12px}
+ .ruGroup button[aria-pressed=true]:after{width:5px;height:5px;top:6px;right:6px}
+}
+@media(max-width:900px){
+ .ruGrid{grid-template-columns:1fr 1fr}
+ .ruGroup:first-child{grid-column:1/-1}
+}
+@media(max-width:640px){
+ #intro .ruArena:before{width:87%;background-position:45% 50%;mask-image:linear-gradient(to right,transparent,#000 54%)}
+ #intro .ruSwitcher{bottom:8px;right:7px}
+ #intro .ruSwitcher button{font-size:10px;padding:0 8px}
+ #intro .ruGroup button{padding:10px 3px;text-align:center}
+ #intro .ruGroup button span{font-size:clamp(10px,3vw,13px)}
+ #intro .ruGroup button b{font-size:16px}
+}
