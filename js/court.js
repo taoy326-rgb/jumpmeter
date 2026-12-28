@@ -217,12 +217,7 @@ function receive(s,data){
   if(dialog.open&&$('ruRoom')){if(!$('ruRows'))renderRoom(s);else draw(s)}
 }
 function draw(s){
-  const rows=s.board.rows;
-  let rank=0;
-  $('ruRows').innerHTML=rows.length?rows.map((r,i)=>{
-    if(!i||r.mm!==rows[i-1].mm)rank=i+1;
-    return '<div class="ruRow"><span>'+String(rank).padStart(2,'0')+'　'+esc(r.name)+'</span><b>'+cm(r.mm/10)+' cm</b></div>';
-  }).join(''):'<p>还没有成绩，来投第一跳。</p>';
+  $('ruRows').innerHTML=RimShowcase.board(s.board.rows);
 }
 function initPeer(s){
   const peer=s.peer=new Peer('rimup-'+(s.join?L.uid():s.id),{...PEER_OPTS,debug:0});
