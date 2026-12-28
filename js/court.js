@@ -14,14 +14,95 @@ function show(title,html){
   if(!dialog.open)dialog.showModal();
   dialog.scrollTop=0;
 }
+// Keep both images mounted. Only their opacity changes during a theme transition.
+const motion=matchMedia('(prefers-reduced-motion: reduce)');
+let paused=false,timer;
+try{paused=localStorage.getItem('rimup.pause')==='1'}catch{}
 function theme(flight){
   root.dataset.kit=flight?'flight':'arena';
   document.querySelector('#intro .ruTheme').textContent='主场　/　'+(flight?'荧光':'烈焰')+'　⇄';
   document.querySelector('.ruEdition span').textContent=flight?'02':'01';
 }
+function controlsState(){
+  document.querySelectorAll('.ruPause').forEach(b=>{
+    b.hidden=motion.matches;
+    b.textContent=paused?'▶':'Ⅱ';
+    b.title=paused?'继续轮播':'暂停轮播';
+    b.setAttribute('aria-label',b.title);
+  });
+}
+function schedule(){
+  clearTimeout(timer);
+  if(paused||motion.matches||document.hidden)return;
+  timer=setTimeout(()=>{
+    const cover=document.querySelector(document.body.classList.contains('mobileUI')?'.mHero':'.jmPoster');
+    const rect=cover?.getBoundingClientRect();
+    if(rect?.height&&rect.bottom>0&&rect.top<innerHeight&&!document.querySelector('dialog[open]')&&
+       (!document.body.classList.contains('mobileUI')||document.body.dataset.screen==='home')){
+      theme(root.dataset.kit!=='flight');
+    }
+    schedule();
+  },6000);
+}
 try{theme(localStorage.getItem('rimup.theme')==='flight')}catch{theme(false)}
+const restart=()=>{controlsState();schedule()};
+motion.addEventListener('change',restart);
+document.addEventListener('visibilitychange',schedule);
+window.addEventListener('pageshow',schedule);
+window.addEventListener('pagehide',()=>clearTimeout(timer));
+const projects=[
+  ['垂直爆发力',[
+    ['FREE','FREE','自由纵跳','按实际动作设置起跳脚和手臂动作，起落地面应等高。'],
+    ['CMJ','CMJ','叉腰反向跳',protocols.CMJ[2]],
+    ['SJ','SJ','静蹲跳',protocols.SJ[2]],
+    ['CMJA','CMJA','摆臂反向跳',protocols.CMJA[2]]]],
+  ['反应力量 · RSI',[
+    ['DJ','DJ','下落反弹跳','从台上迈下，触地后立即反弹。核对反弹起落帧，标记首次触地并确认反弹，查看 RSI。'],
+    ['POGO','POGO','连续弹跳','逐跳标记起跳前的首次触地，查看触地时间和单跳 RSI。']]],
+  ['专项跳跃',[
+    ['RUN','RUN','助跑跳','助跑后起跳，落回同一高度。可在测量设置中选择左脚或右脚。'],
+    ['BOX','BOX','跳箱','从地面起跳，落到箱子上。侧面固定拍摄，用上升时间估算高度。']]]
+];
+const centers=document.querySelectorAll('.ruTests');
+const cards=projects.flatMap(g=>g[1]);
+function selection(p){
+  const id=p.type==='FREE'&&p.start==='approach'?'RUN':p.type;
+  const item=cards.find(x=>x[0]===id);
+  for(const center of centers){
+    center.querySelectorAll('[data-test]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.test===id)));
+    center.querySelector('output').textContent=item[2]+'　·　'+item[3];
+  }
+  controlsState();
+}
+function apply(p){
+  $('boxMode').checked=p.type==='BOX';
+  $('modeCmj').checked=p.type!=='BOX';
+  if(p.type!=='BOX')$('testType').value=p.type;
+  $('testStart').value=p.start==='approach'?'approach':'standing';
+  $('testArms').value=p.arms;
+  $('testLeg').value=p.leg;
+  setModeUI();
+  try{localStorage.setItem('jm-mode',isBoxMode()?'box':'cmj')}catch{}
+  $('cardSetup').dispatchEvent(new Event('change',{bubbles:true}));
+}
+for(const center of centers){
+  center.innerHTML='<div class="ruTestTitle"><strong>测试中心</strong><span>SELECT TEST</span></div><div class="ruGrid">'+projects.map(([name,items])=>
+    '<div class="ruGroup"><h3>'+name+'</h3><div>'+items.map(([id,code,title])=>
+    '<button type="button" data-test="'+id+'"><b>'+code+'</b><span>'+title+'</span></button>').join('')+'</div></div>').join('')+'</div><output aria-live="polite"></output>';
+  center.onclick=e=>{
+    const b=e.target.closest('[data-test]');
+    if(!b||runningJob||transcoding)return;
+    const id=b.dataset.test,run=id==='RUN';
+    const p=protocolValue(run?'FREE':id,'swing',run?'approach':'standing','both');
+    if(document.body.classList.contains('mobileUI'))window.mobileUI.prepare(p);
+    else if(!currentFile)apply(p);
+  };
+}
+restart();
 function selected(){
   if(document.body.classList.contains('mobileUI')){
+    const plan=window.mobileUI.plan();
+    if(plan)return plan;
     const id=$('mProtocol').value;
     const p=histCache.find(r=>protocolKey(r.report?.protocol)===id)?.report?.protocol;
     if(p)return p;
@@ -32,11 +113,12 @@ function selected(){
 }
 function refresh(){
   const p=currentProtocol(),s=L.stats(histCache,p),w=L.weeks(roster.workouts);
+  selection(document.body.classList.contains("mobileUI")&&window.mobileUI.plan()||p);
   $('ruPB').textContent=s.pb?cm(s.pb)+' cm':'查看趋势';
   $('ruPB').parentElement.title=protocolLabel(p);
   $('ruLoad').textContent=w.n?w.current+' AU':'记录训练';
 }
-window.rimCourt={refresh};
+window.rimCourt={refresh,selection,apply};
 $('cardSetup').addEventListener('change',refresh);refresh();
 function trend(){
   const ps=new Map();
@@ -243,7 +325,8 @@ function renderRoom(s){
       $('modeCmj').checked=true;$('testType').value=p.type;$('testArms').value=p.arms;$('testLeg').value=p.leg;
       if(['standing','approach'].includes(p.start))$('testStart').value=p.start;
       setModeUI();document.querySelector('#mobileRoot [data-mode=vertical_jump]').click();
-      $('cardSetup').dispatchEvent(new Event('change',{bubbles:true}));
+      try{localStorage.setItem('jm-mode',isBoxMode()?'box':'cmj')}catch{}
+  $('cardSetup').dispatchEvent(new Event('change',{bubbles:true}));
     }
     dialog.close();
     if(document.body.classList.contains('mobileUI'))mobileUI.go('measure');
@@ -282,7 +365,13 @@ function team(){
   $('ruStart').onclick=()=>start(invite?.[2]||null,invite?null:ps.get($('ruGame').value));
 }
 document.addEventListener('click',e=>{
+  if(e.target.closest('.ruPause')){
+    paused=!paused;
+    try{localStorage.setItem('rimup.pause',paused?'1':'0')}catch{}
+    restart();
+  }
   if(e.target.closest('.ruTheme')){
+    schedule();
     theme(root.dataset.kit!=='flight');try{localStorage.setItem('rimup.theme',root.dataset.kit)}catch{}
   }
   const b=e.target.closest('[data-court]');
