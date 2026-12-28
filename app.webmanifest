@@ -1,12 +1,13 @@
 {
-  "name": "JumpMeter 弹跳测量",
-  "short_name": "JumpMeter",
-  "start_url": "./index.html?ui=mobile",
+  "name": "RIMUP 跃场 · JumpMeter",
+  "short_name": "RIMUP 跃场",
+  "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
   "background_color": "#0d100f",
   "theme_color": "#151915",
   "icons": [
+    { "src": "css/rim.svg", "sizes": "any", "type": "image/svg+xml" },
     {
       "src": "icon-192.png",
       "sizes": "192x192",
