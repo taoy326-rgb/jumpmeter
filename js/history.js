@@ -314,5 +314,5 @@ $('historyClear').onclick = async () => {
   await flushHistorySave(); await histClearAll(owner); if(owner===(window.roster?.clip||'')){histId = null;saveNotice('');} await refreshHistory(); renderHistory();
 };
 document.addEventListener('visibilitychange',()=>{ if(document.hidden)flushHistorySave(); });
-document.addEventListener('DOMContentLoaded', ()=>window.roster?window.roster.init():refreshHistory(), { once: true });
+// Account bootstrap initializes the roster once all application scripts have loaded.
 
