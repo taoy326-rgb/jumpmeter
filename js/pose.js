@@ -462,8 +462,8 @@ $('auto').onclick = async () => {
       const out = [], todo = ranges.reduce((s, [p, q]) => s + Math.floor((q - p) / step) + 1, 0);
       prog.hidden = false; prog.max = todo; prog.value = 0;
       const previewCount = document.body.classList.contains('mobileUI') && N <= 360 &&
-        step === 1 && model === FINE_MODEL ? N : 0;
-      const inspect=step===1 && model===FINE_MODEL;
+        step === 1 && (model === FINE_MODEL || model === 'heavy') ? N : 0;
+      const inspect=step===1 && (model===FINE_MODEL || model==='heavy');
       const onPose = (i, lm, image, motion) => {
         out.push({ idx: i, lm, image, motion }); prog.value = out.length;
         if (out.length % 10 === 0) document.title = `${label} ${Math.round(100 * out.length / todo)}% · ` + title0;
@@ -483,7 +483,7 @@ $('auto').onclick = async () => {
       signal.throwIfAborted();
       if (res.ok) return { frames: out, mode: 'worker' };
       console.warn('[JumpMeter] background analysis unavailable:', res.reason);
-      if (res.code === 'codec' && !isTranscoded && !transcoding && currentFile) return { transcode: res.reason };
+      if (res.code === 'codec' && !prior.jumps.length && !isTranscoded && !transcoding && currentFile) return { transcode: res.reason };
       // 2) fallback: seek the <video> frame by frame (pauses while the tab is hidden)
       out.length = 0; prog.value = 0;
       if (!lmk || lmkModel !== model + '/' + poses) {
@@ -505,10 +505,12 @@ $('auto').onclick = async () => {
           signal.throwIfAborted();
           if (document.hidden) await waitForJob(waitVisible(),signal,3600000);
           const ok = await waitForJob(seekTo(i).then(()=>true),signal,3000).catch(e=>{signal.throwIfAborted();return false;});
-          if (ok && !document.hidden) return;
+          if (ok && !document.hidden && !video.seeking && video.readyState>=2 &&
+              Math.abs(mediaIndexAt(video.currentTime)-(i+.5))<.51) return true;
+          if (ok) await new Promise(r=>setTimeout(r,40));
           if (!ok) { try { video.currentTime = 0; await new Promise(r => setTimeout(r, 50)); } catch {} }
         }
-        throw Error('定位视频帧失败，请检查文件或缩短分析区间');
+        return false;
       };
       const list = []; for (const [p, q] of ranges) for (let i = p; i <= q; i += step) list.push(i);
       const preview = makePreview(previewCount,video.videoWidth,video.videoHeight);
@@ -517,7 +519,13 @@ $('auto').onclick = async () => {
       try {
         for (let n = 0; n < list.length; n++) {
           const i = list[n];
-          await seekReliable(i); signal.throwIfAborted();
+          if (!await seekReliable(i)) {
+            signal.throwIfAborted();
+            const reason='无法稳定读取第 '+(i+1)+' 帧';
+            if (!prior.jumps.length && !isTranscoded && !transcoding && currentFile) return {transcode:reason};
+            throw Error(reason+'，请缩短分析区间或使用原视频');
+          }
+          signal.throwIfAborted();
           const ts = Math.max(tsBase + mediaTimeAt(i) * 1000, lastTs + 1); lastTs = ts;
           const r = lmk.detectForVideo(video, ts);
           if (document.hidden) { n--; continue; }     // went to the background mid-frame: redo this frame
@@ -579,7 +587,7 @@ $('auto').onclick = async () => {
       $('autoNote').textContent = `框选的区间共 ${total} 帧（${(total / F).toFixed(0)} 秒），太长了。请缩短“分析区间”（建议 10 秒以内），或点「整段」让它自动找起跳。`;
       return;
     }
-    const f = await pass(ranges, 1, 1920, ranges.length === 1 && !scope ? `${POSE_MODELS[FINE_MODEL].name}逐帧分析中` : `第 2 步：${POSE_MODELS[FINE_MODEL].name}逐帧分析`, FINE_MODEL);
+    let f = await pass(ranges, 1, 1920, ranges.length === 1 && !scope ? `${POSE_MODELS[FINE_MODEL].name}逐帧分析中` : `第 2 步：${POSE_MODELS[FINE_MODEL].name}逐帧分析`, FINE_MODEL);
     if (f.transcode) return toTranscode(f.transcode);
     // phantom check per window: a real standing body here has hip→lowest-foot ≈ 0.25–0.35 of the image height, a
     // phantom (rack, background object) ≈ 0.01–0.02. If the single-pose tracker locked onto one for much of a window,
@@ -600,19 +608,23 @@ $('auto').onclick = async () => {
     }
     if (scanDebug) scanDebug.phantom_retry = retried;
     signal.throwIfAborted();
+    const buildSeries = frames => {
+      const samples = [];
+      for (const { idx: i, lm, motion } of frames.sort((p, q) => p.idx - q.idx)) {
+        if (lm) {
+          // foot = lowest point of heels / toes (largest image y); hip = mid-hip
+          const foot = Math.max(lm[29].y, lm[30].y, lm[31].y, lm[32].y);
+          const hip = (lm[23].y + lm[24].y) / 2;
+          const visHip = Math.min(lm[23].visibility ?? 1, lm[24].visibility ?? 1);
+          const visFoot = Math.min(...[29, 30, 31, 32].map(k => lm[k].visibility ?? 1));
+          samples.push({ idx: i, motion, foot, hip, vis: Math.min(visHip, visFoot), visHip, visFoot, lm: lm.map(p => ({ x: p.x, y: p.y, visibility:p.visibility })) });
+        } else samples.push({ idx: i, motion, foot: null, hip: null, lm: null });
+      }
+      return samples;
+    };
     jumps=[]; sel=-1; takeoffIdx=landingIdx=null; viewInfo=null;
     reviewPose(f.frames, 'analysis');
-    series = [];
-    for (const { idx: i, lm, motion } of f.frames.sort((p, q) => p.idx - q.idx)) {
-      if (lm) {
-        // foot = lowest point of heels / toes (largest image y); hip = mid-hip
-        const foot = Math.max(lm[29].y, lm[30].y, lm[31].y, lm[32].y);
-        const hip = (lm[23].y + lm[24].y) / 2;
-        const visHip = Math.min(lm[23].visibility ?? 1, lm[24].visibility ?? 1);
-        const visFoot = Math.min(...[29, 30, 31, 32].map(k => lm[k].visibility ?? 1));
-        series.push({ idx: i, motion, foot, hip, vis: Math.min(visHip, visFoot), visHip, visFoot, lm: lm.map(p => ({ x: p.x, y: p.y, visibility:p.visibility })) });
-      } else series.push({ idx: i, motion, foot: null, hip: null, lm: null });
-    }
+    series=buildSeries(f.frames);
     prog.hidden = true;
     // always end with a visible outcome: a result, or why there is none
     const n = series.length, posed = series.filter(p => p.foot != null).length;
@@ -625,6 +637,37 @@ $('auto').onclick = async () => {
       detectFlight();
       if ($('autoNote').textContent === pending)
         $('autoNote').textContent = `分析完成但没有得到结果（${posed} / ${n} 帧识别到人体）。请用逐帧按钮手动标记，或导出 JSON 发给开发者排查。`;
+    }
+    // A second model is optional. Never replace successful marks, splice two
+    // trajectories, or infer a new slow-motion factor from an uncalibrated pass.
+    const usable = samples => samples.filter(p=>p.lm && p.visFoot>=.5 && p.foot<1 && p.foot>0 &&
+      [27,28].every(i=>p.lm[i].x>0 && p.lm[i].x<1 && p.lm[i].y<1)).length;
+    const fullCount=usable(series);
+    scanDebug={...(scanDebug||{}), full_usable:fullCount, fine_frames:n, selected_model:FINE_MODEL};
+    if (!jumps.length && !isBoxMode() && n>=10 && n<=600 && fullCount<.65*n && !prior.jumps.length) {
+      const message=$('autoNote').textContent;
+      let retry=null;
+      try {
+        retry=await pass(ranges,1,1920,'脚部轨迹不完整，正在用 Heavy 模型复核','heavy');
+      } catch (err) {
+        signal.throwIfAborted();
+        console.warn('[RIMUP] Heavy unavailable',err);
+      }
+      signal.throwIfAborted();
+      prog.hidden=true;
+      const candidate=retry?.frames ? buildSeries(retry.frames) : [];
+      const count=usable(candidate);
+      scanDebug.heavy_usable=retry?.frames ? count : null;
+      if (candidate.length===n && count>=Math.max(10,fullCount+Math.ceil(.05*n)) &&
+          candidate.every((p,i)=>p.idx===series[i].idx)) {
+        f=retry; series=candidate; series.recoveryModel='heavy';
+        scanDebug.selected_model='heavy';
+        reviewPose(f.frames,'analysis');
+        viewInfo=null;
+        detectFlight();
+      } else {
+        $('autoNote').textContent=message+(retry?.frames ? ' 补检未改善足部追踪。' : ' 补检模型不可用，已保留首次分析。');
+      }
     }
     committed = jumps.length > 0 || !prior.jumps.length;
     if (committed && f.frames.length===N && f.frames.every((p,i)=>p.idx===i && p.image)) {

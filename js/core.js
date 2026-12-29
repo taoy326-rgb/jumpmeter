@@ -9,7 +9,7 @@ const G = 9.80665;
 let takeoffIdx = null, landingIdx = null;
 let jumps = [], sel = -1;   // all detected / added jumps: [{takeoff, landing}], sel = index being viewed
 let series = null;        // [{idx, foot, hip, lm}] from pose analysis
-const APP_VERSION = '18.5.3（RIMUP 跃场）';
+const APP_VERSION = '18.6.0（RIMUP 跃场）';
 const BOX_SCALE_LIMIT = 1.25; // ratio of projected leg lengths, not a calibrated distance
 console.info('[JumpMeter] version', APP_VERSION);
 let landmarker = null, landmarkerUsed = false, tsBase = 0, autoRunAfterLoad = false;   // VIDEO mode needs strictly increasing timestamps
@@ -77,9 +77,22 @@ function seekTo(idx) {
   }
   return new Promise(res => {
     const t = mediaTimeAt(idx + 0.5);             // middle of the frame avoids boundary ambiguity
-    if (Math.abs(video.currentTime - t) < 1e-4) return res();
-    video.addEventListener('seeked', () => res(), { once: true });
-    video.currentTime = t;
+    // currentTime updates before the decoded frame. A queued seeked event
+    // from the preceding scrub may also arrive while this seek is pending.
+    const same = Math.abs(video.currentTime - t) < 1e-4;
+    if (same && !video.seeking && video.readyState >= 2) return res();
+    const ready = () => {
+      if (video.seeking || video.readyState < 2) return;
+      finish();
+    };
+    const finish = () => {
+      for (const event of ['seeked','loadeddata','canplay']) video.removeEventListener(event,ready);
+      for (const event of ['emptied','error']) video.removeEventListener(event,finish);
+      res();
+    };
+    for (const event of ['seeked','loadeddata','canplay']) video.addEventListener(event,ready);
+    for (const event of ['emptied','error']) video.addEventListener(event,finish);
+    if (!same || !video.seeking) video.currentTime = t;
   });
 }
 
