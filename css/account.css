@@ -1,42 +1,39 @@
-/* Local account and profile entry */
-.acNav,.acLinks,.acPanel{display:flex;align-items:center;gap:10px}
-body[data-view] :is(.hdr-right,.mBar) .acNav button{display:block;border:0;background:transparent;color:#fff;font-family:inherit;font-size:14px;font-weight:700;letter-spacing:0;padding:0 6px;min-height:40px;min-width:42px;white-space:nowrap;cursor:pointer}
-body[data-view] :is(.hdr-right,.mBar) .acNav .primary{background:var(--hot);color:#0d0e0f;border-radius:32px;padding:0 18px}
-body[data-view]:is([data-view=login],[data-view=register],[data-view=me],[data-view=measure]) .acNav{display:none}
+.acPanel{display:flex;align-items:center}
 .acPanel{justify-content:space-between;padding:24px;border-radius:18px;background:linear-gradient(115deg,#14294a,#101720 68%);border:1px solid #ffffff20;margin-bottom:18px;flex-wrap:wrap;gap:20px}
 .acPanel small{color:#93baff;letter-spacing:1px}
 .acPanel h3{margin:10px 0;overflow-wrap:anywhere}
 .acPanel p{color:#c7ccd5;font-size:14px;margin:0}
-.acLayout{display:grid;grid-template-columns:1fr 1.05fr;margin:0 auto 32px;max-width:980px;border-radius:24px;overflow:hidden;border:1px solid #ffffff20}
-.acCover{background:linear-gradient(0deg,#001232,transparent 62%),url(player.webp) 73% 25%/cover;display:flex;flex-direction:column;justify-content:end;gap:9px;padding:32px}
-.acCover b{font:italic 1000 clamp(46px,6vw,92px)/1 Arial;letter-spacing:-.07em}
-.acCover span{font-weight:800;letter-spacing:4px;color:#a3caff}
-#pages .acForm{padding:clamp(22px,3vw,42px);border:0;border-radius:0;justify-content:center;gap:16px}
-#pages .acForm label{display:grid;gap:7px;width:100%;font-size:14px;font-weight:650;color:#eee}
-#pages .acForm input{color:#fff;min-width:0;width:100%;box-sizing:border-box;height:48px;font-weight:400;font-size:16px;border-radius:10px;border:1px solid #ffffff36;background:#0e1012;padding:0 12px}
-#pages .acForm input:focus{outline:2px solid var(--hot);outline-offset:2px}
-#pages .acForm input::placeholder{font-size:13px;color:#9fa4ab}
-#pages .acForm p{font-size:13px;color:#afb4bc;line-height:1.7;margin:0}
-#acError{color:#ffa985;font-size:14px}
-#acError:empty{display:none}
-#pages #acSubmit{width:100%;min-height:48px}
-.acLinks{width:100%;justify-content:space-between;flex-wrap:wrap}
-#pages .acLinks button.pgBtn{background:none;padding:0;font-size:13px;color:#ddd;border:0;min-height:34px}
-#pages .acLinks button:first-child{color:#90baff}
-@media(max-width:1100px){body[data-view] .hdr-right:has(.acNav) #historyBtn{display:none}}
-@media(max-width:760px){
- .acLayout{grid-template-columns:1fr}
- .acCover{padding:16px 21px;min-height:110px;background-position:center,center 23%;background-size:cover,cover}
- .acCover b{font-size:34px}
- .acCover span{font-size:12px}
+
+body:has(#acGate){display:block!important;background:#090a0d;margin:0;padding:0;max-width:none;overflow:auto}
+#acGate,#acGate *{box-sizing:border-box}
+#acGate{display:grid;place-items:center;min-height:100vh;min-height:100svh;padding:clamp(16px,4vw,64px);background:radial-gradient(ellipse at 25% 50%,#0b2246,transparent 62%),#080a0e;color:#fff;font:16px/1.5 system-ui,'Microsoft YaHei',sans-serif;text-align:left}
+.acBox{display:grid;grid-template-columns:1.1fr 1fr;width:min(100%,970px);border:1px solid #ffffff20;border-radius:26px;overflow:hidden;background:#14161b;box-shadow:0 26px 90px #0006}
+.acHero{display:flex;flex-direction:column;justify-content:space-between;min-height:560px;background:linear-gradient(0deg,#02091b,transparent 63%),url(player.webp) 68% 22%/cover;padding:36px}
+.acLogo{display:flex;align-items:center;gap:10px;font:italic 1000 32px/1 Arial;letter-spacing:-.06em}
+.acLogo img{width:36px;height:36px}
+.acSlogan{font-size:clamp(34px,4.6vw,64px);line-height:1.1;font-weight:1000;letter-spacing:-.05em;transform:skew(-7deg)}
+.acSlogan strong{color:#ff783e}
+#acForm{display:flex;flex-direction:column;justify-content:center;gap:17px;padding:clamp(24px,4vw,56px);margin:0;min-width:0}
+#acForm small{color:#ff925e;font:bold 12px monospace;letter-spacing:2px}
+#acForm h1{font:900 clamp(26px,3vw,36px)/1.15 system-ui,sans-serif;color:white;margin:0}
+#acGate #acForm p{margin:0;color:#b8bfca;font-size:14px;line-height:1.65}
+#acForm label{display:grid;gap:7px;color:#eee;font-size:14px;font-weight:650}
+#acForm [hidden],#acError:empty{display:none}
+#acForm input{background:#090b0f;color:white;min-width:0;width:100%;height:48px;border:1px solid #ffffff32;border-radius:10px;padding:0 13px;font-size:16px}
+#acForm input::placeholder{font-size:13px;color:#9fa4ab}
+#acForm :focus-visible{outline:2px solid #ff884f;outline-offset:3px}
+#acSubmit{width:100%;background:#ff7b43;color:#100e0b;font-weight:800;font-size:16px;border:none;border-radius:12px;min-height:50px;cursor:pointer}
+#acSubmit:hover{background:#ff935f}
+#acSubmit:disabled{opacity:.64}
+#acError{font-size:14px;color:#ffab8d}
+#acGate #acForm .acNote{font-size:12px;color:#9fa7b4}
+@media(max-width:720px){
+ #acGate{padding:max(12px,env(safe-area-inset-top)) 12px max(12px,env(safe-area-inset-bottom))}
+ .acBox{grid-template-columns:1fr;max-width:460px;border-radius:19px}
+ .acHero{min-height:clamp(122px,23svh,210px);padding:20px;background-position:center,center 23%}
+ .acLogo{font-size:22px}.acLogo img{width:24px;height:24px}
+ .acSlogan{font-size:29px}
+ #acForm{padding:22px;gap:13px}
+ #acForm small{display:none}
  .acPanel{padding:18px}
- body[data-view] :is(.hdr-right,.mBar) .acNav{gap:3px}
- body[data-view] :is(.hdr-right,.mBar) .acNav .primary{padding-inline:12px}
- body[data-view] #mobileRoot .mBar:has(.acNav) .pgProfile{padding:0 10px}
-}
-@media(max-width:380px){
- body[data-view] #mobileRoot .mBar:has(.acNav) .pgProfile{padding:0 7px}
- body[data-view] #mobileRoot .mBar:has(.acNav) .pgProfile span{display:none}
- body[data-view] #mobileRoot .mBar:has(.acNav) .pgProfile svg{display:block;width:18px;height:18px}
- #pages .acForm{padding:16px;gap:12px}
 }

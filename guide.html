@@ -2,6 +2,7 @@
 <html lang="zh-CN">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="css/account.css">
 <title>取景指导 · JumpMeter</title>
 <link rel="stylesheet" href="css/validation.css">
 <style>
@@ -10,6 +11,9 @@ main{max-width:900px}#preview{display:block;width:100%;height:min(51vh,530px);ob
 .controls{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:16px 0}
 select{min-width:100px}strong{color:#d4fa62}h1{margin-top:18px}section{padding:16px}
 </style>
+<body>
+<noscript>请启用 JavaScript 后登录跃场。</noscript>
+<template id="acShell">
 <main>
 <header><a href="index.html">JumpMeter</a><small>本机预览 · 不录音 · 不录像</small></header>
 <h1>取景指导</h1>
@@ -26,4 +30,7 @@ select{min-width:100px}strong{color:#d4fa62}h1{margin-top:18px}section{padding:1
 </main>
 <script src="js/framing.js"></script>
 <script src="js/guide.js"></script>
+</template>
+<script src="js/account.js" defer></script>
+</body>
 </html>
