@@ -22,6 +22,8 @@
 <link rel="preload" href="css/arena.webp" as="image">
 </head>
 <body>
+<noscript>请启用 JavaScript 后登录跃场。</noscript>
+<template id="acShell">
 <div class="wrap">
   <header class="glass">
     <div class="brand"><img src="css/rim.svg" alt=""><h1>RIMUP</h1><b>跃场</b></div>
@@ -364,7 +366,6 @@
 <script defer src="js/transcode.js"></script>
 <script defer src="js/fps.js"></script>
 <script defer src="js/controls.js"></script>
-<script defer src="js/account.js"></script>
 <script defer src="js/history.js"></script>
 <script defer src="js/report.js"></script>
 <script defer src="js/lens.js"></script>
@@ -392,7 +393,7 @@
 <script src="js/court.js" defer></script>
 <script src="js/pages.js" defer></script>
 <script>
-document.addEventListener('DOMContentLoaded',()=>{
+(()=>{
   const find=id=>document.getElementById(id);
   const slider=find('simTime'),graph=find('airCurve');
   function plot(){
@@ -429,7 +430,9 @@ document.addEventListener('DOMContentLoaded',()=>{
     find('cardSetup').querySelector('input:checked')?.focus({preventScroll:true});
   };
   new MutationObserver(sync).observe(find('jmTarget'),{childList:true});
-});
+})();
 </script>
+</template>
+<script src="js/account.js" defer></script>
 </body>
 </html>
