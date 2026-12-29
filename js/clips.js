@@ -3,8 +3,38 @@
 (()=>{
   const dlg=document.createElement('dialog');
   dlg.id='clipDialog';
-  dlg.innerHTML=`<div class="clipTop"><h2>导出测量视频</h2><button id="clipClose" aria-label="关闭">×</button></div>
-    <div id="clipOptions">
+  $('exportClips').textContent='生成高光 · 导出测量视频';
+  dlg.setAttribute('aria-label','高光工作室');
+  dlg.innerHTML=`<style>
+    body:has(#clipDialog[open]){overflow:hidden}
+    #clipDialog[open]{inset:0;width:100%;height:100dvh;max-width:none;max-height:none;box-sizing:border-box;border:0;border-radius:0;background:#101215;color:white;padding: max(16px,env(safe-area-inset-top)) 5vw max(26px,env(safe-area-inset-bottom));overscroll-behavior:contain}
+    #clipDialog .hlWrap{max-width:980px;margin:auto}
+    #clipDialog .hlBrand{font:italic 900 13px Arial;letter-spacing:2px;color:#daff48}
+    #clipDialog .hlLayout{display:grid;grid-template-columns:1fr 1fr;gap:4vw;align-items:start;margin-top:18px}
+    #clipDialog .hlStage{background:radial-gradient(#252933,#08090b);border-radius:18px;padding:12px;position:sticky;top:0}
+    #clipDialog #clipCanvas,#clipDialog #clipPreview{height:62dvh;max-height:none;background:none;width:100%;object-fit:contain}
+    #clipDialog .hlPicks{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0 16px}
+    #clipDialog .hlPicks button{flex:1;border:1px solid #41444b;background:#1c1e22;font-size:13px;white-space:nowrap;padding:8px}
+    #clipDialog .hlPicks [aria-pressed=true]{color:#dcff58;border-color:#dcff58;background:#262e1e}
+    #clipDialog #clipNick{width:100%;font-size:16px;height:44px;background:#1d2026;color:white;border:1px solid #41444b;border-radius:10px;padding:0 12px;box-sizing:border-box;margin:8px 0}
+    #clipDialog #clipScrub{width:100%;margin:8px 0}
+    #clipDialog #clipList{max-height:18dvh}
+    #clipDialog #clipList label:has(:checked){box-shadow:inset 3px 0 #dcff58}
+    #clipDialog .hlStage p{text-align:center;flex:1}
+    #clipDialog #clipClose{position:sticky;top:0;z-index:1}
+    #clipDialog .hlNote{display:flex;gap:6px;align-items:center}
+    #clipDialog .hlNote button{font-size:20px;min-width:44px}
+    #clipDialog #clipRun{height:52px}
+    @media(max-width:740px){#clipDialog .hlLayout{display:block}#clipDialog .hlStage{position:static;margin-bottom:16px}#clipDialog #clipCanvas,#clipDialog #clipPreview{height:38dvh}#clipDialog .hlLayout{margin-top:10px}#clipDialog #clipRun{margin-top:16px}}
+  </style><div class="hlWrap"><div class="clipTop"><div><div class="hlBrand">RIMUP / HIGHLIGHTS</div><h2>高光工作室</h2></div><button id="clipClose" aria-label="关闭">×</button></div>
+    <div class="hlLayout"><div class="hlStage">
+    <canvas hidden id="clipCanvas"></canvas><video hidden controls playsinline id="clipPreview"></video>
+    <div id="hlDraft"><input id="clipScrub" type="range" aria-label="预览帧"><div class="hlNote"><button id="hlPrev" aria-label="预览上一跳">‹</button><p id="clipCaption"></p><button id="hlNext" aria-label="预览下一跳">›</button></div></div>
+    </div><div><div id="clipOptions">
+      <b>画面风格</b>
+      <div class="hlPicks" id="hlThemes"><button data-theme-id="neon">荧光</button><button data-theme-id="game">比赛日</button><button data-theme-id="lab">实验室</button><button data-theme-id="clean">极简</button><button data-theme-id="classic">测量版</button></div>
+      <b id="hlRatioTitle">画面比例</b><div class="hlPicks" id="hlRatios"><button data-ratio="9:16">9:16</button><button data-ratio="1:1">1:1</button><button data-ratio="16:9">16:9</button><button data-ratio="original">原比例</button></div>
+      <label id="hlName">出镜昵称<input id="clipNick" maxlength="18" autocomplete="off" placeholder="选填，默认匿名"></label>
       <div class="clipTop"><b>选择跳次</b><button id="clipAll">全选</button></div>
       <div id="clipList"></div>
       <p>按起跳顺序合成一个无声视频，每跳保留前后各 0.5 秒。数据来自当前测量，原片保持不变。</p>
@@ -13,10 +43,9 @@
       <label><input checked type="checkbox" id="clipMarks"> 标记关键帧</label>
       <label><input type="checkbox" id="clipPose"> 骨架叠加</label></div>
     </div>
-    <canvas hidden id="clipCanvas"></canvas><video hidden controls playsinline id="clipPreview"></video>
     <p id="clipStatus" role="status"></p>
     <button id="clipRun" class="primary">生成视频</button>
-    <div id="clipDone" hidden><a id="clipDownload" class="primary">保存视频</a><button id="clipShare">系统分享</button><button id="clipAgain">重新选择</button></div>`;
+    <div id="clipDone" hidden><a id="clipDownload" class="primary">保存视频</a><button id="clipShare">系统分享</button><button id="clipAgain">返回编辑</button><button id="clipCopy">复制配文</button></div></div></div></div>`;
   document.body.append(dlg);
   const canvas=$('clipCanvas'),ctx=canvas.getContext('2d'),preview=$('clipPreview');
   const note=s=>$('clipStatus').textContent=s;
@@ -31,10 +60,12 @@
     file=url=null;
     $('clipDone').hidden=true;canvas.hidden=true;
     $('clipOptions').hidden=$('clipRun').hidden=false;
+    $('hlDraft').hidden=false;
     update();
   }
   function update(){
     const n=selected().length;
+    if(dlg.open)draft();
     $('clipRun').disabled=!n||!mime;
     $('clipAll').textContent=n===rows.length?'取消全选':'全选';
     $('clipRun').textContent='生成视频 · '+n+' 跳';
@@ -56,13 +87,20 @@
     $('clipList').innerHTML=rows.map((r,i)=>`<label><input type="checkbox" value="${i}" ${r===chosen?'checked':''}><span>第 ${r.index} 跳<small>${r.media_takeoff_s.toFixed(2)} s · ${r.takeoff_frame} → ${r.landing_frame} 帧</small></span><b>${escHtml(score(r))}</b></label>`).join('');
     $('clipPose').disabled=!series?.length;
     if(!series?.length)$('clipPose').checked=false;
-    reset();dlg.showModal();
+    $('clipNick').value='';
+    best=rows.filter(r=>r.eligible && Number.isFinite(height(r))).sort((a,b)=>height(b)-height(a));
+    if(best.length<2)best=[];
+    dlg.showModal();reset();dlg.scrollTop=0;
+    if(rows.length)draftVideo.src=video.currentSrc||video.src;
   };
   $('clipAgain').onclick=reset;
   $('clipShare').onclick=async()=>{try{await navigator.share({files:[file]})}catch(err){if(err.name!=='AbortError')note('分享不可用，请选择保存视频。')}};
   $('clipClose').onclick=()=>{if(busy)abort='已取消生成';else dlg.close()};
   dlg.oncancel=ev=>{if(busy){ev.preventDefault();abort='已取消生成'}};
-  dlg.onclose=reset;
+  dlg.onclose=()=>{
+    draftVideo.removeAttribute('src');draftVideo.load();draftRow=null;requested=null;
+    $('clipNick').value='';reset();
+  };
   dlg.onkeydown=ev=>ev.stopPropagation();
   document.addEventListener('visibilitychange',()=>{if(busy&&document.hidden)abort='页面已进入后台，请回到前台重新生成。'});
   function events(r){
@@ -71,12 +109,148 @@
     labels.push([r.landing_frame,isBoxMode()?'落箱':'落地']);
     return labels;
   }
+  let requested=null;
+  let theme='neon',ratio='9:16',best=[],draftRow=null;
+  const draftVideo=document.createElement('video'),scrub=$('clipScrub');
+  draftVideo.muted=true;draftVideo.playsInline=true;draftVideo.preload='auto';
+  const palettes={
+    neon:['#0b100f','#dbff46','NEON'],
+    game:['#101d46','#ff8544','GAME DAY'],
+    lab:['#10161c','#83e3ff','PRO LAB'],
+    clean:['#121212','#ffffff','CLEAN']
+  };
+  const name=()=>$('clipNick').value.trim();
+  const top=r=>best.length && best[0]===r;
+  function sizeCanvas(v){
+    const a=v.videoWidth,b=v.videoHeight;
+    if(theme==='classic'||ratio==='original'){
+      const scale=Math.min(1,1280/Math.max(a,b));
+      canvas.width=2*Math.round(a*scale/2);
+      canvas.height=2*Math.round(b*scale/2);
+      if(theme==='classic')canvas.height+=4*Math.round(Math.min(canvas.width*.05,canvas.height*.057));
+    }else{
+      [canvas.width,canvas.height]=({'9:16':[720,1280],'16:9':[1280,720],'1:1':[1080,1080]})[ratio];
+    }
+  }
+  function setDraftFrame(row){
+      scrub.min=frameIndexAt(Math.max(0,row.media_takeoff_s-.5));
+      scrub.max=Math.min(totalFrames()-1,frameIndexAt(row.media_landing_s+.5));
+      scrub.value=row.apex_frame??Math.round((row.takeoff_frame+row.landing_frame)/2);
+  }
+  function draft(){
+    if(busy||!dlg.open||file)return;
+    const classic=theme==='classic';
+    for(const id of ['hlName','hlRatios','hlRatioTitle'])$(id).hidden=classic;
+    for(const b of dlg.querySelectorAll('[data-theme-id]'))b.setAttribute('aria-pressed',b.dataset.themeId===theme);
+    for(const b of dlg.querySelectorAll('[data-ratio]'))b.setAttribute('aria-pressed',b.dataset.ratio===ratio);
+    const picks=selected();
+    const row=picks.includes(draftRow)?draftRow:picks[0];
+    $('hlPrev').hidden=$('hlNext').hidden=picks.length<2;
+    canvas.hidden=scrub.hidden=!row;
+    $('clipCaption').textContent=row?'正在读取画面…':'选择跳次后预览';
+    if(!row){draftRow=null;return}
+    if(row!==draftRow){
+      draftRow=row;
+      setDraftFrame(row);
+    }
+    if(!draftVideo.videoWidth)return;
+    const i=+scrub.value,target=Math.min(draftVideo.duration-.001,mediaTimeAt(i+.5));
+    if(Math.abs(target-draftVideo.currentTime)>.001 && requested!==target){
+      requested=target;draftVideo.currentTime=target;return;
+    }
+    if(draftVideo.seeking||draftVideo.readyState<2)return;
+    requested=null;
+    if(Math.abs(mediaIndexAt(draftVideo.currentTime)-(i+.5))>.51){
+      canvas.hidden=true;$('clipCaption').textContent='无法定位预览帧，请拖动重试';return;
+    }
+    sizeCanvas(draftVideo);
+    paint(draftVideo,row,mediaTimeAt(i)+1e-6,$('clipMarks').checked&&events(row).find(m=>m[0]===i));
+    $('clipCaption').textContent='第 '+row.index+' 跳 · '+i+' 帧 · 拖动预览';
+  }
+  function cycle(delta){
+    const list=selected(),next=list[(list.indexOf(draftRow)+delta+list.length)%list.length];
+    if(!next)return;
+    draftRow=next;
+    setDraftFrame(next);
+    draft();
+  }
+  $('hlPrev').onclick=()=>cycle(-1);
+  $('hlNext').onclick=()=>cycle(1);
+  draftVideo.onloadedmetadata=draftVideo.onseeked=draftVideo.onloadeddata=draft;
+  draftVideo.onerror=()=>{if(!busy&&dlg.open)$('clipCaption').textContent='预览加载失败，可尝试直接生成'};
+  $('hlThemes').onclick=e=>{if(e.target.dataset.themeId){theme=e.target.dataset.themeId;draft()}};
+  $('hlRatios').onclick=e=>{if(e.target.dataset.ratio){ratio=e.target.dataset.ratio;draft()}};
+  scrub.oninput=$('clipNick').oninput=draft;
+  $('clipCopy').onclick=async()=>{
+    const lines=selected().map(r=>'第 '+r.index+' 跳'+($('clipData').checked?' · '+score(r):''));
+    const caption=[protocolLabel(currentProtocol()),...lines,'#RIMUP #跳跃训练'].join('\n');
+    try{await navigator.clipboard.writeText(caption);note('配文已复制')}catch{note(caption)}
+  };
+  function highlight(row,frame,t,mark){
+    const w=canvas.width,h=canvas.height,u=Math.min(w,h)/720;
+    const [base,accent,title]=palettes[theme],clean=theme==='clean',game=theme==='game';
+    const pad=40*u, data=$('clipData').checked,marks=$('clipMarks').checked;
+    const label=(s,x,y,sz,color='#fff',max=w-pad*2,right=false,italic=false)=>{
+      ctx.fillStyle=color;ctx.textAlign=right?'right':'left';ctx.textBaseline='middle';
+      ctx.font=(italic?'italic ':'')+(theme==='lab'?'600 ':'900 ')+sz*u+'px '+(theme==='lab'?'monospace':'Arial, sans-serif');
+      ctx.fillText(s,x,y,max);
+    };
+    const rect=(x,y,b,d,c)=>{ctx.fillStyle=c;ctx.fillRect(x,y,b,d)};
+    const y=h*.81, end=w-pad;
+    if(!clean){
+      rect(0,0,w,6*u,accent);
+      if(game)for(let i=0;i<5;i++)rect(pad+13*i*u,h*.086,8*u,6*u,accent);
+      if(theme==='lab')for(let i=0;i<=20;i++)rect(w-18*u,h*(.15+i*.028),i%5?6*u:14*u,2*u,accent);
+    }
+    label('RIMUP',pad,h*.052,37,accent,w*.26,false,true);
+    label(name()||title,end,h*.052,27,'#fff',w*.53,true,game);
+    const detail=protocolLabel(currentProtocol());
+    label(detail+'   /   第 '+row.index+' 跳',pad,y,24,accent,w*.62);
+    if(data&&top(row))label('本组最佳',end,y,24,accent,w*.27,true);
+    if(data){
+      const valid=Number.isFinite(height(row));
+      const value=valid?height(row).toFixed(1)+' cm':'待复核';
+      if(game){
+        ctx.save();ctx.translate(pad-6*u,h*.90);ctx.transform(1,0,-.2,1,0,0);
+        rect(0,-h*.049,w*.51,h*.098,'#233d7b');ctx.restore();
+      }
+      const anim=Math.max(0,Math.min(1,(t-row.media_takeoff_s)/.16));
+      label(value,pad,h*.897,(clean?67:81)+5*anim,row.eligible?'#fff':'#ffcf86',w*.49,false,!clean);
+      label((isBoxMode()?'至落箱 ':'腾空 ')+row.flight_time_ms+' ms',end,h*.885,28,'#fff',w*.35,true);
+      if(!row.eligible)label(valid?referenceLabel(row):'请核对标记',end,h*.935,23,'#ffcf86',w*.38,true);
+    }
+    if(marks){
+      const list=events(row);
+      const cue=mark||list.filter(m=>t>=mediaTimeAt(m[0])&&t-mediaTimeAt(m[0])<.18).at(-1);
+      const text=cue?.[1]||(frame<row.takeoff_frame?'准备':frame>=row.landing_frame?'完成':'腾空');
+      const right=w*.56;
+      rect(0,h*.709,w,h*.058,base);
+      label(text,pad,h*.738,24,accent,w*.46);
+      const progress=i=>Math.max(0,Math.min(1,(mediaTimeAt(i)-row.media_takeoff_s)/(row.media_landing_s-row.media_takeoff_s)));
+      const x=i=>right+(end-right)*progress(i);
+      rect(right,h*.738,end-right,3*u,'#647079');
+      rect(right,h*.738,x(frame)-right,3*u,accent);
+      for(const [i] of list){
+        ctx.fillStyle=i<=frame?accent:'#899095';ctx.beginPath();ctx.arc(x(i),h*.738,cue?.[0]===i?9*u:5*u,0,Math.PI*2);ctx.fill();
+      }
+    }
+  }
   function paint(source,row,t,mark){
     const w=canvas.width,h=canvas.height,u=Math.round(Math.min(w*.05,h*.057)),bar=2*u;
     const frame=mark?mark[0]:frameIndexAt(t);
-    ctx.fillStyle='#101511';ctx.fillRect(0,0,w,h);
+    const classic=theme==='classic';
+    const [bg,lime]=palettes[theme]||['#101511','#d4f564'];
+    ctx.fillStyle=bg;ctx.fillRect(0,0,w,h);
+    ctx.save();
+    if(!classic){
+      const bottom=$('clipMarks').checked ? .709 : .768;
+      const scale=Math.min(w/source.videoWidth,h*(bottom-.105)/source.videoHeight);
+      const dw=scale*source.videoWidth,dh=scale*source.videoHeight;
+      ctx.translate((w-dw)/2,(h*(.105+bottom)-dh)/2);
+      ctx.scale(dw/w,dh/(h-2*bar));
+      ctx.translate(0,-bar);
+    }
     ctx.drawImage(source,0,bar,w,h-2*bar);
-    const lime='#d4f564';
     if($('clipPose').checked){
       const points=lmAt(frame)?.lm;
       if(points){
@@ -94,8 +268,8 @@
       ctx.fillStyle=color;ctx.font='bold '+Math.round(size*u)+'px sans-serif';ctx.textBaseline='middle';ctx.textAlign=right?'right':'left';
       ctx.fillText(v,x,y,max);
     };
-    text('JumpMeter   /   第 '+row.index+' 跳',u*.6,u,.76,lime);
-    if($('clipData').checked)text(score(row),w-u*.6,u,.91,row.eligible?'white':'#ffd187',true);
+    if(classic)text('RIMUP   /   第 '+row.index+' 跳',u*.6,u,.76,lime);
+    if(classic&&$('clipData').checked)text(score(row),w-u*.6,u,.91,row.eligible?'white':'#ffd187',true);
     // Spatial cues use the exact frame only. Never reuse a stale skeleton.
     if(mark){
       const lm=lmAt(frame)?.lm;
@@ -111,6 +285,8 @@
         ctx.setLineDash([u*.32,u*.25]);ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(w,y);ctx.stroke();ctx.restore();
       }
     }
+    ctx.restore();
+    if(!classic)return highlight(row,frame,t,mark);
     const marks=events(row),on=$('clipMarks').checked;
     // Keep event captions legible without moving the video clock or pinning pose data.
     const cue=mark||marks.filter(m=>mediaTimeAt(m[0])<=t&&t-mediaTimeAt(m[0])<.16*source.playbackRate).at(-1);
@@ -206,7 +382,7 @@
   $('clipRun').onclick=async()=>{
     const list=selected(),src=video.currentSrc||video.src;
     if(busy||!list.length||!src)return;
-    busy=true;abort='';
+    busy=true;abort='';$('hlDraft').hidden=true;dlg.scrollTop=0;
     $('clipClose').textContent='取消';$('clipOptions').hidden=$('clipRun').hidden=true;
     note('准备画面…');
     const v=document.createElement('video');
@@ -216,10 +392,7 @@
     let stream,rec,stopped=false;
     try{
       await until(()=>v.readyState>=2);
-      const scale=Math.min(1,1280/Math.max(v.videoWidth,v.videoHeight));
-      const w=2*Math.round(v.videoWidth*scale/2),h=2*Math.round(v.videoHeight*scale/2);
-      const unit=Math.round(Math.min(w*.05,h*.057));
-      canvas.width=w;canvas.height=h+4*unit;canvas.hidden=false;
+      sizeCanvas(v);canvas.hidden=false;
       const seek=async t=>{
         v.pause();v.currentTime=Math.min(v.duration-.001,Math.max(0,t));
         await until(()=>!v.seeking&&v.readyState>=2);
@@ -292,8 +465,8 @@
         if(!chunks.length)throw Error('浏览器没有生成视频，请更换浏览器。');
       }
       const mp4=offline||mime.includes('mp4'),ext=mp4?'mp4':'webm';
-      file=new File(chunks,'JumpMeter-'+Date.now()+'.'+ext,{type:'video/'+ext});
-      url=URL.createObjectURL(file);preview.src=url;preview.hidden=false;
+      file=new File(chunks,'RIMUP-'+theme+'-'+Date.now()+'.'+ext,{type:'video/'+ext});
+      url=URL.createObjectURL(file);preview.src=url;preview.hidden=false;dlg.scrollTop=0;
       $('clipDownload').href=url;$('clipDownload').download=file.name;
       $('clipShare').hidden=true;
       try{$('clipShare').hidden=!navigator.canShare?.({files:[file]})}catch{}
@@ -304,7 +477,7 @@
       if(rec?.state==='recording')rec.stop();
       stream?.getTracks().forEach(t=>t.stop());
       v.pause();v.removeAttribute('src');v.load();v.remove();
-      canvas.hidden=true;busy=false;$('clipClose').textContent='×';
+      canvas.hidden=true;busy=false;if(!file)draft();$('clipClose').textContent='×';
     }
   };
 })();
