@@ -500,16 +500,53 @@ $('auto').onclick = async () => {
         signal.addEventListener('abort',detach,{once:true});
         document.addEventListener('visibilitychange', h);
       });
-      const seekReliable = async i => {
-        for (let retries=0;retries<3;retries++) {
+      // Some mobile players report a target before decoding it, or never send
+      // seeked for the already displayed first frame. Check readiness separately.
+      let reader=video, spare=null;
+      const pollFrame=async (el,test,ms)=>{
+        const end=performance.now()+ms;
+        do {
           signal.throwIfAborted();
-          if (document.hidden) await waitForJob(waitVisible(),signal,3600000);
-          const ok = await waitForJob(seekTo(i).then(()=>true),signal,3000).catch(e=>{signal.throwIfAborted();return false;});
-          if (ok && !document.hidden && !video.seeking && video.readyState>=2 &&
-              Math.abs(mediaIndexAt(video.currentTime)-(i+.5))<.51) return true;
-          if (ok) await new Promise(r=>setTimeout(r,40));
-          if (!ok) { try { video.currentTime = 0; await new Promise(r => setTimeout(r, 50)); } catch {} }
+          if(el.error)return false;
+          if(test())return true;
+          await new Promise(resolve=>setTimeout(resolve,12));
+        }while(performance.now()<end);
+        return false;
+      };
+      const atFrame=(el,i)=>!el.seeking && el.readyState>=2 && el.videoWidth>0 &&
+        el.currentTime>=mediaTimeAt(i)-1e-7 && el.currentTime<mediaTimeAt(i+1);
+      const locate=async (el,i,fraction,ms)=>{
+        if(atFrame(el,i))return true;
+        const a=mediaTimeAt(i),b=Math.min(el.duration,mediaTimeAt(i+1));
+        if(!(b>a))return false;
+        try{el.currentTime=a+(b-a)*fraction}catch{return false}
+        return pollFrame(el,()=>atFrame(el,i),ms);
+      };
+      const seekReliable=async i=>{
+        signal.throwIfAborted();
+        if(document.hidden)await waitForJob(waitVisible(),signal,3600000);
+        if(await locate(reader,i,.5,1200))return true;
+        if(!spare){
+          $('autoNote').textContent='正在切换到独立播放器读取画面…';
+          spare=document.createElement('video');
+          spare.preload='auto';spare.muted=true;spare.playsInline=true;
+          spare.style.cssText='position:fixed;left:0;top:0;width:2px;height:2px;opacity:.01;pointer-events:none';
+          spare.setAttribute('aria-hidden','true');
+          document.body.appendChild(spare);
+          spare.src=video.currentSrc||video.src;
+          spare.load();
+          if(await pollFrame(spare,()=>spare.readyState>=1,3500)){
+            if(i===0)await pollFrame(spare,()=>atFrame(spare,0),800);
+            if(await locate(spare,i,.5,2000)){
+              reader=spare;
+              $('autoNote').textContent=label+' · 独立播放器逐帧读取中';
+              return true;
+            }
+          }
         }
+        if(await locate(reader,i,.75,1600))return true;
+        const other=reader===video?spare:video;
+        if(await locate(other,i,.25,1600)){reader=other;return true}
         return false;
       };
       const list = []; for (const [p, q] of ranges) for (let i = p; i <= q; i += step) list.push(i);
@@ -519,22 +556,34 @@ $('auto').onclick = async () => {
       try {
         for (let n = 0; n < list.length; n++) {
           const i = list[n];
-          if (!await seekReliable(i)) {
+          const ready=await seekReliable(i);
+          signal.throwIfAborted();
+          if(document.hidden){n--;continue}
+          if (!ready || !atFrame(reader,i)) {
+            // Only a missing leading sample may be omitted. Keep its index and
+            // never use the next decoded picture as a substitute for frame 0.
+            if(i===0 && list.length>10 && step===1){
+              out.push({idx:0,lm:null,image:null,motion:null,missing:true});
+              continue;
+            }
             signal.throwIfAborted();
             const reason='无法稳定读取第 '+(i+1)+' 帧';
             if (!prior.jumps.length && !isTranscoded && !transcoding && currentFile) return {transcode:reason};
-            throw Error(reason+'，请缩短分析区间或使用原视频');
+            throw Error(reason+'，两种读帧方式均未返回目标画面。可框选起跳前后几秒重试');
           }
           signal.throwIfAborted();
           const ts = Math.max(tsBase + mediaTimeAt(i) * 1000, lastTs + 1); lastTs = ts;
-          const r = lmk.detectForVideo(video, ts);
+          const r = lmk.detectForVideo(reader, ts);
           if (document.hidden) { n--; continue; }     // went to the background mid-frame: redo this frame
-          const lm=pickPoseMain(r.landmarks),image=preview?.(video);
-          out.push({idx:i,lm,image,motion:probe(i,video,lm,image)}); prog.value = out.length;
+          const lm=pickPoseMain(r.landmarks),image=preview?.(reader);
+          out.push({idx:i,lm,image,motion:probe(i,reader,lm,image)}); prog.value = out.length;
           if (n % 10 === 0) document.title = `${label} ${Math.round(100 * n / list.length)}% · ` + title0;
           if (n % 5 === 0) render();
         }
-      } finally { document.title = title0; tsBase = Math.max(tsBase, lastTs + 1000); }
+      } finally {
+        if(spare){spare.pause();spare.removeAttribute('src');spare.load();spare.remove()}
+        document.title = title0; tsBase = Math.max(tsBase, lastTs + 1000);
+      }
       return { frames: out, mode: 'seek' };
     };
     const toTranscode = reason => {
@@ -675,6 +724,7 @@ $('auto').onclick = async () => {
       reviewIndex = takeoffIdx ?? 0;
     }
     if (!jumps.length && committed) compute();
+    if(f.frames.some(p=>p.missing))$('autoNote').insertAdjacentHTML('beforeend','<br>首帧未能解码，已保留原时间轴，从下一帧分析。');
     if (scope) $('autoNote').insertAdjacentHTML('beforeend', `<br><small>${scope}。</small>`);
     if (quality) $('autoNote').insertAdjacentHTML('beforeend', `<br><small>画面情况：${quality.text}</small>`);
     if (series && jumps.length) {
