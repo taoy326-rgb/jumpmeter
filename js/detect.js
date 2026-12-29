@@ -59,7 +59,53 @@ function rollingPct(idxs, vals, half, q, keep = null) {
 }
 var viewInfo = null;     // { signal: 'hip' | 'foot', hipFrac, frontal } of the last analysis
 
+// Keep one anatomical side throughout a retry. Switching feet can fabricate a contact.
+function supportTrack(input, side) {
+  const track = [];
+  for (const p of input) {
+    if (!p.lm || !(p.visHip >= .5 && p.hip > .02 && p.hip < .98)) continue;
+    const foot = (side===2 ? [27,28,31,32] : [27+side,29+side,31+side]).map(i => p.lm[i]);
+    if (!foot.every(q => q && q.visibility >= .6 && q.x > 0 && q.x < 1 && q.y > 0 && q.y < 1)) continue;
+    track.push({...p, foot:Math.max(foot.at(-2).y,foot.at(-1).y), visFoot:Math.min(...foot.map(q=>q.visibility))});
+  }
+  return track;
+}
+
+function coveredFlight(track, a, b, tick, F) {
+  const start=tick(a), end=tick(b);
+  const window=track.filter(p=>p.idx>=a-2 && p.idx<=b+2);
+  const times=window.map(p=>tick(p.idx));
+  // A swinging leg alone is insufficient. Require concurrent hip and foot clearance
+  // relative to BOTH contacts, allowing the landing to be farther from the camera.
+  const mid=window.filter(p=>Math.abs(tick(p.idx)-(start+end)/2)<=(end-start)*.16);
+  const edges=[a,b].map(i=>window.filter(p=>Math.abs(p.idx-i)<=1));
+  if (mid.length<2 || edges.some(e=>e.length<2)) return false;
+  const size=median(window.map(p=>p.foot-p.hip));
+  if (!(size>.08)) return false;
+  for (const key of ['hip','foot']) {
+    const lift=Math.min(...edges.map(e=>median(e.map(p=>p[key]))))-median(mid.map(p=>p[key]));
+    if (lift<size*(key==='hip' ? .05 : .08)) return false;
+  }
+  if (!times.length || times[0]>=start || times.at(-1)<=end) return false;
+  return times.every((t,i)=> !i || (t>times[i-1] && t-times[i-1]<=Math.max(1.1,.05*F)));
+}
+
 function detectFlight() {
+  detectTrack(series);
+  if (jumps.length || isBoxMode() || detectFlight.retried || !series) return;
+  const strong=series.filter(p=>p.foot!=null && (p.visFoot??1)>=.5).length;
+  const tracks=[2,0,1].map(side=>({side,track:supportTrack(series,side)}))
+    .filter(t=>t.track.length>=Math.max(10,strong+1)).sort((a,b)=>(b.side===2)-(a.side===2) || b.track.length-a.track.length);
+  const note=$('autoNote').textContent, originalView=viewInfo;
+  for (const {track,side} of tracks) {
+    detectTrack(track,side);
+    if (jumps.length) return;
+  }
+  viewInfo=originalView;
+  $('autoNote').textContent=note;
+}
+
+function detectTrack(track, side=null) {
   const F = fps(), box = isBoxMode();
   // Foot refinement uses nominal frame units for its calibrated 10/20 ms offsets.
   // On irregular clips convert each sample to elapsed time in those units.
@@ -69,11 +115,11 @@ function detectFlight() {
   // feet are required; hips are optional (camera on the floor often cuts the upper body off)
   // feet must be clearly seen and inside the picture (DJI test: walking up to the camera with the feet cut off
   // gave visibility ≈ 0.3 and ankle x < 0, and produced a fake "jump")
-  const inFrame = p => !p.lm || [27, 28].every(i => !p.lm[i] || (p.lm[i].x > -0.02 && p.lm[i].x < 1.02 && p.lm[i].y < 1.02));
+  const inFrame = p => !p.lm || (side==null || side===2 ? [27, 28] : [27+side]).every(i => !p.lm[i] || (p.lm[i].x > -0.02 && p.lm[i].x < 1.02 && p.lm[i].y < 1.02));
   // box mode: box jumps are filmed close and low, often in gym lighting; the feet's visibility then sits at 0.3–0.5 through
   // the take-off (jump box/1.mov: 0.15–0.45) and the 0.5 gate threw the whole take-off away. In-frame check still applies.
   const visMin = box ? 0.25 : 0.5;
-  const pts = series.filter(p => p.foot != null && (p.visFoot ?? p.vis ?? 1) >= visMin && inFrame(p));
+  const pts = track.filter(p => p.foot != null && (p.visFoot ?? p.vis ?? 1) >= visMin && inFrame(p));
   if (pts.length < 10) { $('autoNote').textContent = '没有稳定识别到双脚，请确认双脚始终在画面里。'; return; }
   const idxs = pts.map(p => p.idx);
   const sm = pts.map((p, k) => ({ idx: p.idx, v: median(pts.slice(Math.max(0, k - 1), k + 2).map(q => q.foot)) }));
@@ -363,12 +409,14 @@ function detectFlight() {
     let apexT = g.fit.a > 0 ? g.fit.t0 - g.fit.b / (2 * g.fit.a) : null;
     if (!(apexT > motionTime(takeoff+0.5) && apexT < motionTime(landing-0.5))) apexT = null;
     const bx = box ? { tTake: timing === 'foot' ? tTake : null, boxLift: boxTop != null ? floorApex - boxTop : 0, onBox: boxTop != null } : null;
-    found.push({ takeoff, landing, contactStart, scale, toeLift, flightT, timing, apexT, auto: { takeoff, landing }, method: 'parabola', signal, box: bx,
+    if (side!=null && (signal!=='hip' || !coveredFlight(pts,takeoff,landing,tick,F))) return;
+    const source = ['left','right','toes'][side];
+    found.push({ takeoff, landing, contactStart, scale, toeLift, flightT, timing, apexT, auto: { takeoff, landing, source, model:series.recoveryModel }, method: 'parabola', signal, box: bx,
                  fit: { frames: nFit, resid_rel: g.fit.sigma / leg, leg_m: legM, sub_frame: timing === 'parabola' || timing === 'foot', timing, loose_foot: looseSide,
                         contact_gap_frames: [footTake != null ? footTake - takeoff : null, footLand != null ? footLand - landing : null] } });
   });
   // slowed-down export: the body falls k² times too slowly → recover k, fix the frame rate, analyse again
-  if (!found.length && slowLegs.length && !detectFlight.retried && fpsSource !== 'manual' && !slowSegment) {
+  if (side==null && !series.recoveryModel && !found.length && slowLegs.length && !detectFlight.retried && fpsSource !== 'manual' && !slowSegment) {
     const k = Math.pow(2, Math.round(Math.log2(Math.sqrt(median(slowLegs) / 0.9))));
     if (k >= 2 && k <= 32) {
       const nominal = fps(), real = snapFps(nominal * k);
@@ -392,6 +440,8 @@ function detectFlight() {
   selectJump(stats.best_jump_index == null ? Math.max(0,firstRef) : stats.best_jump_index - 1);
   $('autoNote').innerHTML = (box ? '<b>跳箱模式</b> · ' : '') + `识别到 ${jumps.length} 次起跳。` +
     (stats.jumps_included ? (jumps.length > 1 ? '已打开本次最佳，可在列表切换。' : '已自动标记。') : firstRef >= 0 ? '已显示参考值，本次没有计入成绩的跳次。' : '请检查帧率和起落帧。') +
+    (found[0].auto.model==='heavy' ? '（Heavy 模型补检，请复核起落帧）' :
+      side===2 ? '（双脚尖补检，请复核起落帧）' : side!=null ? '（单侧足部补检，请复核起落帧）' : '') +
     (rejected ? `（已忽略 ${rejected} 个不像真正腾空的动作）` : '') +
     (signal === 'foot' ? '（画面里髋部不完整，本次用脚部轨迹计算）' : '') +
     (viewInfo.frontal ? '（建议从正侧面拍摄）' : '');

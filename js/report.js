@@ -124,6 +124,10 @@ function analyseJump(j, i) {
   // problems = this probably isn't a real, complete jump → excluded from the summary
   // warnings = the jump is real but the numbers look physically odd → check frame rate / camera angle
   const problems = [], warnings = [];
+  if (j.auto?.source || j.auto?.model==='heavy') {
+    out.recovery = {model:j.auto.model || 'full', foot:j.auto.source || 'both'};
+    if (!out.edited_by_user) problems.push((j.auto.source==='toes' ? '双脚尖补检' : j.auto.source ? '单侧足部补检' : 'Heavy 模型补检') + '，仅供参考，请逐帧核对起跳和落地。');
+  }
   if(out.pixel_review?.takeoff?.same_pixels||out.pixel_review?.landing?.same_pixels)
     warnings.push('接触前后画面相同，请检查相邻帧和原视频时间轴');
   if (out.cross_check && !out.cross_check.agrees && Math.abs(out.cross_check.difference_cm) > Math.max(10, 0.3 * (out.jump_height_cm || 0))) {
