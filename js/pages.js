@@ -4,7 +4,7 @@
 const body=document.body,one=s=>document.querySelector(s),esc=escHtml,L=RimLeague;
 const projects=rimCourt.projects,cards=projects.flatMap(g=>g[1]),groups=['power','reactive','sport'];
 const mobile=()=>body.classList.contains('mobileUI');
-const names={category:'项目选择',source:'导入视频',trend:'成绩走势',player:'个人能力卡',home:'主场',tests:'测试中心',test:'测试指南',measure:'测量工作台',training:'训练日记',data:'数据中心',arena:'竞技场',records:'历史记录',me:'我的',lab:'腾空实验室'};
+const names={category:'项目选择',trend:'成绩走势',player:'个人能力卡',home:'主场',tests:'测试中心',test:'项目测试',measure:'测量工作台',training:'训练日记',data:'数据中心',arena:'竞技场',records:'历史记录',me:'我的',lab:'腾空实验室'};
 const icons={
  home:'M3 10 12 3l9 7v11h-6v-7H9v7H3z',
  tests:'M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5m4-3 4-4 4 4m-4-4v9',
@@ -90,15 +90,6 @@ function category(){
  '<div class="pgShelf sxShelf">'+items.map(([id,code,title])=>
  '<button data-to="test" data-sport="'+id+'" class="pgTest g'+i+'"><small>'+title+'</small>'+art(id)+'<strong>'+code+'</strong><span>'+({FREE:'自选动作',CMJ:'双手叉腰',CMJA:'配合摆臂',SJ:'静止后起跳',DJ:'下落后快速反弹',POGO:'连续短触地',BOX:'跳上高台',RUN:'带助跑起跳'})[id]+icon('next')+'</span></button>').join('')+'</div>';
 }
-function source(){
- const [,code,title]=cards.find(c=>c[0]===project);
- return head('test','04　/　'+code,title+' · 导入视频')+
- '<div class="sxSource"><div class="pgFeature '+(group==='reactive'?'lime':'')+'"><strong>'+code+'</strong>'+art(project)+'<span>RIMUP　/　VIDEO</span></div><div class="pgPanel"><h3>选择测试视频</h3><p>优先选用相机原片。视频在本机分析。</p>'+
- (currentFile?'<p>选择新视频会替换工作台中的视频。已保存记录仍可查看。</p>':'')+
- '<button class="pgBtn primary" data-pick>选择本机视频 '+icon('next')+'</button>'+
- (mobile()?'<button class="pgBtn" data-film>现场拍摄</button>':'')+
- (currentFile?'':'<button class="pgBtn" data-setup>'+(mobile()?'进入测量设置':'测量设置 / 扫码传片')+'</button>')+'</div></div>';
-}
 function detail(){
  const [id,code,title,hint]=cards.find(c=>c[0]===project);
  const reactive=['DJ','POGO'].includes(id),box=id==='BOX';
@@ -107,9 +98,13 @@ function detail(){
  reactive?'核对起跳、落地帧并标记首次触地。'+(id==='DJ'?'确认本跳为反弹。':'')+'RSI = 跳高（米）÷ 触地时间（秒）。':
  box?'检查起跳和落箱帧。落点更高，使用上升时间估算，箱高仅供检查。':'核对最后一帧脚尖仍着地的画面，以及落地时首次接触地面的画面。'];
  return head('category','03　/　'+code,title)+
- '<div class="pgSplit"><div class="pgFeature '+(reactive?'lime':'')+'"><strong>'+code+'</strong>'+art(id)+'<span>'+(reactive?'RSI　/　触地时间　/　跳高':box?'上升时间　/　跳高':'跳高　/　腾空时间')+'</span></div>'+
- '<div class="pgPanel"><h3>测试流程</h3><ol>'+steps.map((s,i)=>'<li><b>0'+(i+1)+'</b><p>'+s+'</p></li>').join('')+'</ol>'+
- '<div class="pgRow"><button class="pgBtn primary" data-to="source" data-sport="'+id+'">准备测量 '+icon('next')+'</button></div></div></div>';
+ '<div class="sxSource"><div class="pgFeature '+(reactive?'lime':'')+'"><strong>'+code+'</strong>'+art(id)+'<span>'+(reactive?'RSI　/　触地时间　/　跳高':box?'上升时间　/　跳高':'跳高　/　腾空时间')+'</span></div>'+
+ '<div class="pgPanel"><h3>导入视频</h3>'+
+ (currentFile?'<p>选择新视频会替换工作台中的视频。已保存记录仍可查看。</p>':'')+
+ '<button class="pgBtn primary" data-pick>选择本机视频 '+icon('next')+'</button>'+
+ (mobile()?'<button class="pgBtn" data-film>现场拍摄</button>':'')+
+ (currentFile?'':'<button class="pgBtn" data-setup>'+(mobile()?'测量设置':'测量设置 / 扫码传片')+'</button>')+
+ '<details><summary>动作与拍摄提示</summary>'+steps.map((step,i)=>'<p>'+(i+1)+' · '+esc(step)+'</p>').join('')+'</details></div></div>';
 }
 function training(){
  const now=new Date();now.setDate(now.getDate()-week*7);
@@ -161,7 +156,7 @@ function profile(){
 }
 function paintPage(){
  RimShowcase.dispose();
- const active=({test:'tests',measure:'tests',lab:'tests',records:'data',source:'tests',category:'tests',trend:'data',player:'data'})[view]||view;
+ const active=({test:'tests',measure:'tests',lab:'tests',records:'data',category:'tests',trend:'data',player:'data'})[view]||view;
  document.querySelectorAll('#mobileNav button,#topPages button').forEach(b=>b.setAttribute('aria-current',b.dataset.to===active?'page':'false'));
  $('pgResume').hidden=!currentFile||view==='measure'||view==='home';
  bar.hidden=view!=='measure';
@@ -177,7 +172,7 @@ function paintPage(){
    page.innerHTML=head('tests','FLIGHT LAB','腾空实验室')+'<div class="pgSplit"></div>';
    page.lastChild.append(calc,guide);return;
  }
- page.innerHTML=({home,tests,category,source,test:detail,training,data,player:results,trend:results,arena,me:profile})[view]?.()||'';
+ page.innerHTML=({home,tests,category,test:detail,training,data,player:results,trend:results,arena,me:profile})[view]?.()||'';
  if(view==='trend'||view==='player')RimShowcase.mount(displayed);
  if(view==='me')RimAccount.mount();
 }
@@ -186,6 +181,7 @@ resume.id='pgResume';resume.className='pgBtn';resume.dataset.to='measure';resume
 bar.before(resume);
 function refresh(){if(['training','data','trend','player','me','home'].includes(view))paintPage()}
 function go(next,opt={}){
+ if(next==='source')next='test'; // Legacy import links go directly to the project.
  if(!Object.hasOwn(names,next))next='home';
  if(RimAccount.user&&['login','register'].includes(next))next='me';
  if((runningJob||transcoding)&&next!=='measure')return;
@@ -193,20 +189,20 @@ function go(next,opt={}){
  if(old==='measure'&&next!=='measure'&&document.body.classList.contains('zoomed'))$('zoomVid').click();
  if(old==='lab'&&page.contains(calc)){labAnchor.after(calc);$('intro').append(guide)}
  if(next!=='measure'){pauseReview();if(old==='measure')flushHistorySave()}
- if(next==='test'||next==='source'){
+ if(next==='test'){
    project=opt.test;
    if(!validId(project))next='tests';
  }
  group=groups.includes(opt.group)?opt.group:'';
  if(next==='category'&&!group)next='tests';
  if(next==='tests'&&group)next='category';
- if(next==='test'||next==='source')group=groups[projects.findIndex(([,items])=>items.some(c=>c[0]===project))];
+ if(next==='test')group=groups[projects.findIndex(([,items])=>items.some(c=>c[0]===project))];
  if(next==='training')week=Math.max(0,Math.min(520,Number.parseInt(opt.week,10)||0));
  view=body.dataset.view=next;
  const u=url();
  for(const k of ['view','test','group','week'])u.searchParams.delete(k);
  if(view!=='home')u.searchParams.set('view',view);
- if(view==='test'||view==='source')u.searchParams.set('test',project);
+ if(view==='test')u.searchParams.set('test',project);
  if(view==='category'&&group)u.searchParams.set('group',group);
  if(week&&view==='training')u.searchParams.set('week',week);
  if(!opt.pop&&location.href!==u.href){
@@ -236,7 +232,7 @@ function fromUrl(pop){
 }
 function measure(){go('measure')}
 function onFile(){
- if(view==='test'||view==='source')rimCourt.apply(rule(project));
+ if(view==='test')rimCourt.apply(rule(project));
  measure();
 }
 window.rimPages={measure,onFile,refresh,selected:()=>view==='trend'&&trendKey?histCache.find(r=>protocolKey(r.report?.protocol)===trendKey)?.report?.protocol:null,layout:()=>fromUrl(true)};
