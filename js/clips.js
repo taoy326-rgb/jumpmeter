@@ -37,8 +37,12 @@
       <label id="hlName">出镜昵称<input id="clipNick" maxlength="18" autocomplete="off" placeholder="选填，默认匿名"></label>
       <div class="clipTop"><b>选择跳次</b><button id="clipAll">全选</button></div>
       <div id="clipList"></div>
-      <p>按起跳顺序合成一个无声视频，每跳保留前后各 0.5 秒。数据来自当前测量，原片保持不变。</p>
-      <div class="clipGrid">
+      <p>每跳前后各保留 0.5 秒。原声可能包含现场对话，分享前请试听。</p>
+      <b>声音</b><div class="clipGrid">
+      <label><input checked type="checkbox" id="clipOriginal"> 保留原声</label>
+      <label><input checked type="checkbox" id="clipBeeps"> 计时音效</label></div>
+      <p>起跳上扬音 · 腾空每 0.1 秒滴答 · 落地低音。只想保留现场声音可关闭计时音效。</p>
+      <b>画面信息</b><div class="clipGrid">
       <label><input checked type="checkbox" id="clipData"> 高度与计时</label>
       <label><input checked type="checkbox" id="clipMarks"> 标记关键帧</label>
       <label><input type="checkbox" id="clipPose"> 骨架叠加</label></div>
@@ -300,8 +304,68 @@
       for(const [i] of marks){ctx.beginPath();ctx.arc(x(i),h-bar,cue?.[0]===i?u*.27:u*.16,0,2*Math.PI);ctx.fill()}
     }
   }
-  // One AVC track, one contiguous chunk. Baseline profile has no reordered frames.
-  function packVideo(samples,config,w,h,rate){
+  const hz=48000;
+  const aac={codec:'mp4a.40.2',numberOfChannels:2,sampleRate:hz,bitrate:160000};
+  // Generate short non-musical timer cues in the source media clock.
+  function timer(row,start,length){
+    const out=new Float32Array(length);
+    if(!$('clipBeeps').checked)return out;
+    const a=mediaTimeAt(row.takeoff_frame)-start,b=mediaTimeAt(row.landing_frame)-start;
+    function pulse(at,freq,end,duration,level){
+      const offset=Math.round(at*hz),n=Math.round(duration*hz);
+      for(let i=0;i<n&&offset+i<length;i++){
+        const t=i/hz;
+        if(offset+i>=0)out[offset+i]+=level*Math.min(1,i/90)*Math.pow(1-i/n,2)*
+          Math.sin(2*Math.PI*t*(freq+(end-freq)*i/(2*n)));
+      }
+    }
+    pulse(a,770,1510,Math.min(.093,b-a),.22);
+    for(let i=1;a+i*.1<b-.04;i++)pulse(a+i*.1,i%2?1630:1250,950,.024,.12);
+    pulse(b,580,230,.135,.26);
+    return out;
+  }
+
+  async function audioTrack(v,list,rate,source){
+    let failure,desc,videoFrames=0,pos=0;
+    const frames=[],enc=new AudioEncoder({error:e=>failure=e,output(chunk,meta){
+      desc??=meta.decoderConfig?.description;
+      const data=new Uint8Array(chunk.byteLength);chunk.copyTo(data);
+      frames.push({data,ts:chunk.timestamp});
+    }});
+    try{
+      enc.configure(aac);
+      for(const row of list){
+        const start=Math.max(0,row.media_takeoff_s-.5);
+        const end=Math.min(v.duration,mediaTimeAt(row.landing_frame+1)+.5);
+        videoFrames+=Math.max(1,Math.round((end-start)*rate));
+        // Round cumulative boundaries so the last jump stays aligned even in long sets.
+        const len=Math.round(videoFrames*hz/rate)-pos;
+        const fx=timer(row,start,len),base=Math.round(start*hz);
+        for(let i=0;i<len;i+=1024){
+          if(abort||failure)throw failure||Error(abort);
+          const n=Math.min(len-i,1024),pcm=new Float32Array(n*2);
+          for(let c=0;c<2;c++){
+            const ch=source?.getChannelData(Math.min(c,source.numberOfChannels-1));
+            for(let j=0;j<n;j++){
+              const sample=ch?.[base+i+j]||0;
+              pcm[c*n+j]=Math.max(-1,Math.min(1,sample+fx[i+j]*(1-Math.abs(sample))));
+            }
+          }
+          const block=new AudioData({format:'f32-planar',sampleRate:hz,numberOfChannels:2,
+            numberOfFrames:n,timestamp:Math.round(pos*1e6/hz),data:pcm});
+          try{enc.encode(block)}finally{block.close()}
+          pos+=n;
+          if(enc.encodeQueueSize>40)await until(()=>failure||enc.encodeQueueSize<20);
+        }
+      }
+      await enc.flush();
+      if(failure)throw failure;
+      if(!frames.length)throw Error('音频编码没有输出');
+      return {frames,desc:new Uint8Array(desc||[0x11,0x90]),delay:Math.max(0,Math.round(-frames[0].ts*hz/1e6))};
+    }finally{if(enc.state!=='closed')enc.close()}
+  }
+  // Separate contiguous AVC and optional AAC chunks.
+  function packVideo(samples,config,w,h,rate,sound){
     const bytes=(...a)=>new Uint8Array(a);
     const str=s=>bytes(...Array.from(s,c=>c.charCodeAt(0)));
     const zeros=n=>new Uint8Array(n);
@@ -312,7 +376,7 @@
     const identity=new Blob([int(65536),zeros(12),int(65536),zeros(12),int(1<<30)]);
     const ftyp=box('ftyp',str('isom'),int(512),str('isomiso2avc1mp41'));
     const n=samples.length,clock=new Blob([zeros(8),int(Math.round(rate*1000)),int(n*1000)]);
-    const mvhd=full('mvhd',clock,int(65536),word(256),zeros(10),identity,zeros(24),int(2));
+    const mvhd=full('mvhd',clock,int(65536),word(256),zeros(10),identity,zeros(24),int(sound?3:2));
     const tkhd=box('tkhd',int(7),zeros(8),int(1),int(0),int(n*1000),zeros(16),identity,int(w<<16),int(h<<16));
     const mdhd=full('mdhd',clock,word(0x55c4),word(0));
     const hdlr=full('hdlr',int(0),str('vide'),zeros(12),str('Video'),bytes(0));
@@ -324,11 +388,31 @@
       full('stss',int(keys.length),new Blob(keys)),full('stsc',int(1),int(1),int(n),int(1)),
       full('stsz',int(0),int(n),new Blob(samples.map(s=>int(s.data.length)))),full('stco',int(1),int(ftyp.size+8)));
     const minf=box('minf',box('vmhd',int(1),zeros(8)),dinf,stbl);
-    const moov=box('moov',mvhd,box('trak',tkhd,box('mdia',mdhd,hdlr,minf)));
-    return [ftyp,box('mdat',new Blob(samples.map(s=>s.data))),moov];
+    const videoBytes=new Blob(samples.map(s=>s.data));
+    const tracks=[box('trak',tkhd,box('mdia',mdhd,hdlr,minf))],payload=[videoBytes];
+    if(sound){
+      const {frames,desc,delay}=sound,count=frames.length;
+      const descriptor=(tag,body)=>new Blob([bytes(tag,body.size),body]);
+      const dec=descriptor(4,new Blob([bytes(0x40,0x15,0,8,0),int(320000),int(aac.bitrate),
+        descriptor(5,new Blob([desc]))]));
+      const esds=full('esds',descriptor(3,new Blob([word(2),bytes(0),dec,bytes(6,1,2)])));
+      const mp4a=box('mp4a',zeros(6),word(1),zeros(8),word(2),word(16),zeros(4),int(hz<<16),esds);
+      const table=box('stbl',full('stsd',int(1),mp4a),full('stts',int(1),int(count),int(1024)),
+        full('stsc',int(1),int(1),int(count),int(1)),
+        full('stsz',int(0),int(count),new Blob(frames.map(f=>int(f.data.length)))),
+        full('stco',int(1),int(ftyp.size+8+videoBytes.size)));
+      const audioHeader=box('tkhd',int(7),zeros(8),int(2),int(0),int(n*1000),zeros(12),word(256),word(0),identity,zeros(8));
+      const edit=box('edts',full('elst',int(1),int(n*1000),int(delay),int(65536)));
+      tracks.push(box('trak',audioHeader,edit,box('mdia',
+        full('mdhd',zeros(8),int(hz),int(count*1024),word(0x55c4),word(0)),
+        full('hdlr',int(0),str('soun'),zeros(12),str('Audio'),bytes(0)),
+        box('minf',full('smhd',zeros(4)),dinf,table))));
+      payload.push(new Blob(frames.map(f=>f.data)));
+    }
+    return [ftyp,box('mdat',...payload),box('moov',mvhd,...tracks)];
   }
 
-  async function encodeClips(v,list,seek,config){
+  async function encodeClips(v,list,seek,config,sound){
     let description,error,k=0;
     const samples=[],rate=config.framerate;
     const encoder=new VideoEncoder({error:e=>error=e,output(chunk,meta){
@@ -365,7 +449,7 @@
       if(error)throw error;
       if(abort)throw Error(abort);
       if(!description||samples.length!==k)throw Error('编码帧不完整，请重试。');
-      return packVideo(samples,description,canvas.width,canvas.height,rate);
+      return packVideo(samples,description,canvas.width,canvas.height,rate,sound);
     }finally{if(encoder.state!=='closed')encoder.close()}
   }
 
@@ -389,8 +473,14 @@
     v.playsInline=true;v.muted=true;v.preload='auto';v.src=src;
     v.style.cssText='position:absolute;width:1px;height:1px;opacity:0;pointer-events:none';
     dlg.appendChild(v);
-    let stream,rec,stopped=false;
+    let stream,rec,stopped=false,ac,mix,buffer,liveSource,warning='',sound;
+    const original=$('clipOriginal').checked,beeps=$('clipBeeps').checked,withAudio=original||beeps;
+    const input=clipOriginal||currentFile;
     try{
+      if(withAudio){
+        ac=new (window.AudioContext||window.webkitAudioContext)();
+        ac.resume().catch(()=>{});
+      }
       await until(()=>v.readyState>=2);
       sizeCanvas(v);canvas.hidden=false;
       const seek=async t=>{
@@ -403,11 +493,46 @@
       if(window.VideoEncoder&&window.VideoFrame){
         try{offline=(await VideoEncoder.isConfigSupported(config)).supported}catch{}
       }
+      if(original){
+        note('正在读取原片声音…');
+        if(input.size<=128*1024*1024 && v.duration<=120){
+          try{
+            const decoder=new OfflineAudioContext(2,1,hz);
+            buffer=await decoder.decodeAudioData(await input.arrayBuffer());
+          }catch{
+            if(!isTranscoded&&(v.audioTracks?.length||v.webkitAudioDecodedByteCount>0||v.mozHasAudio))offline=false;
+            else warning='原片无音轨或原声解码失败，成片未确认保留原声。';
+          }
+        }else offline=false;
+      }
+      if(abort)throw Error(abort);
+      if(offline&&(buffer||beeps)){
+        try{
+          if(!window.AudioEncoder||!window.AudioData||!(await AudioEncoder.isConfigSupported(aac)).supported)offline=false;
+          else sound=await audioTrack(v,list,config.framerate,buffer);
+        }catch(e){
+          if(abort)throw e;
+          console.warn('AAC unavailable, switching to live recording',e);offline=false;
+        }
+      }
       if(offline){
-        chunks=await encodeClips(v,list,seek,config);
+        chunks=await encodeClips(v,list,seek,config,sound);
         if(currentFile==null||src!==(video.currentSrc||video.src))throw Error('原片已更换，请重新选择。');
       }else{
         stream=canvas.captureStream();
+        if(!window.MediaRecorder)throw Error('此浏览器不支持带声录制，请更换浏览器或关闭声音');
+        if(withAudio){
+          if(ac.state!=='running')await Promise.race([ac.resume(),wait(3000)]);
+          if(ac.state!=='running')throw Error('无法启动音频，请重新点击生成');
+          mix=ac.createMediaStreamDestination();
+          stream.addTrack(mix.stream.getAudioTracks()[0]);
+          if(original&&!buffer){
+            if(isTranscoded)throw Error('转码原片过大或无法解码原声，请先裁剪原片或关闭原声');
+            liveSource=ac.createMediaElementSource(v);liveSource.connect(mix);v.muted=false;
+          }
+          mime=['video/mp4;codecs=avc1.42E028,mp4a.40.2','video/mp4','video/webm;codecs=vp8,opus','video/webm'].find(m=>MediaRecorder.isTypeSupported(m));
+          if(!mime)throw Error('浏览器不支持带声导出');
+        }
         rec=new MediaRecorder(stream,{mimeType:mime,videoBitsPerSecond:5000000});
         chunks=[];
         rec.ondataavailable=ev=>{if(ev.data.size)chunks.push(ev.data)};
@@ -419,6 +544,7 @@
           await seek(r.media_takeoff_s-.5);
           paint(v,r,v.currentTime);
           if(!n)rec.start(1000);
+          else if(rec.state==='paused')rec.resume();
           const annotate=$('clipMarks').checked;
           const cues=annotate?events(r):[];
           const stop=end;
@@ -426,6 +552,19 @@
               const playing=v.play();let started=false;
               playing.then(()=>started=true,()=>abort='浏览器阻止播放，请重新生成。');
               await until(()=>started);
+              const playingAudio=[];
+              if(mix){
+                const start=v.currentTime,duration=Math.max(.001,end-start);
+                const add=(decoded,offset)=>{
+                  const node=ac.createBufferSource();node.buffer=decoded;node.connect(mix);
+                  node.start(ac.currentTime,offset,duration);playingAudio.push(node);
+                };
+                if(buffer)add(buffer,start);
+                if(beeps){
+                  const fx=ac.createBuffer(1,Math.ceil(duration*hz),hz);
+                  fx.copyToChannel(timer(r,start,fx.length),0);add(fx,0);
+                }
+              }
               let callback,raf,last=-1,lastUpdate=performance.now(),failure;
               // Timestamp the actual decoded image; currentTime can lead the displayed picture.
               function draw(t){
@@ -456,6 +595,8 @@
               }finally{
                 if(callback!=null)v.cancelVideoFrameCallback(callback);
                 if(raf!=null)cancelAnimationFrame(raf);
+                for(const node of playingAudio)node.stop();
+                if(n+1<list.length&&rec.state==='recording')rec.pause();
               }
               v.pause();
             }
@@ -471,10 +612,11 @@
       $('clipShare').hidden=true;
       try{$('clipShare').hidden=!navigator.canShare?.({files:[file]})}catch{}
       $('clipDone').hidden=false;
-      note('已生成 '+list.length+' 跳 · '+ext.toUpperCase()+' · '+(file.size<1048576?Math.ceil(file.size/1024)+' KB':(file.size/1048576).toFixed(1)+' MB')+'。请预览后保存。');
+      note('已生成 '+list.length+' 跳 · '+ext.toUpperCase()+' · '+(file.size<1048576?Math.ceil(file.size/1024)+' KB':(file.size/1048576).toFixed(1)+' MB')+'。'+warning+((sound||mix)?'请试听后保存。':'无声视频。'));
     }catch(err){reset();note(err.message||'视频生成失败，请重试。')}
     finally{
-      if(rec?.state==='recording')rec.stop();
+      if(rec&&rec.state!=='inactive')rec.stop();
+      liveSource?.disconnect();ac?.close().catch(()=>{});
       stream?.getTracks().forEach(t=>t.stop());
       v.pause();v.removeAttribute('src');v.load();v.remove();
       canvas.hidden=true;busy=false;if(!file)draft();$('clipClose').textContent='×';

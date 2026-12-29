@@ -9,7 +9,7 @@ const G = 9.80665;
 let takeoffIdx = null, landingIdx = null;
 let jumps = [], sel = -1;   // all detected / added jumps: [{takeoff, landing}], sel = index being viewed
 let series = null;        // [{idx, foot, hip, lm}] from pose analysis
-const APP_VERSION = '18.7.0（RIMUP 跃场）';
+const APP_VERSION = '18.7.1（RIMUP 跃场）';
 const BOX_SCALE_LIMIT = 1.25; // ratio of projected leg lengths, not a calibrated distance
 console.info('[JumpMeter] version', APP_VERSION);
 let landmarker = null, landmarkerUsed = false, tsBase = 0, autoRunAfterLoad = false;   // VIDEO mode needs strictly increasing timestamps
@@ -97,6 +97,7 @@ function seekTo(idx) {
 }
 
 let objectUrl = null;
+let clipOriginal = null;
 let currentFile = null, isTranscoded = false, transcoding = false, usingDataUrl = false;
 // Normal pages get a blob: URL. Some sandboxed previews (e.g. Claude's artifact preview) replace blob URLs with a scheme
 // the <video> element can't open, so fall back to a data: URL there (uses more memory, but works).
@@ -122,6 +123,7 @@ function loadFile(f, transcoded = false) {
   pauseReview(); video.style.opacity = ""; reviewIndex = 0; reviewSurface = null;
   flushHistorySave();
   if (!transcoded) { histId = null; histThumb = null; window.roster?.bindClip(true); }
+  if (!transcoded) clipOriginal=f;
   currentFile = f; isTranscoded = transcoded;
 
   resetLens();clearPlane();$('planePanel').open=false;
