@@ -6,23 +6,23 @@
 
 body:has(#acGate){display:block!important;background:#090a0d;margin:0;padding:0;max-width:none;overflow:auto}
 #acGate,#acGate *{box-sizing:border-box}
-#acGate{display:grid;place-items:center;min-height:100vh;min-height:100svh;padding:clamp(16px,4vw,64px);background:radial-gradient(ellipse at 25% 50%,#0b2246,transparent 62%),#080a0e;color:#fff;font:16px/1.5 system-ui,'Microsoft YaHei',sans-serif;text-align:left}
-.acBox{display:grid;grid-template-columns:1.1fr 1fr;width:min(100%,970px);border:1px solid #ffffff20;border-radius:26px;overflow:hidden;background:#14161b;box-shadow:0 26px 90px #0006}
-.acHero{display:flex;flex-direction:column;justify-content:space-between;min-height:560px;background:linear-gradient(0deg,#02091b,transparent 63%),url(player.webp) 68% 22%/cover;padding:36px}
+#acGate{display:grid;place-items:center;min-height:100vh;min-height:100svh;padding:clamp(16px,4vw,64px);background:radial-gradient(ellipse at 25% 50%,#342419,transparent 62%),#090a09;color:#fff;font:16px/1.5 system-ui,'Microsoft YaHei',sans-serif;text-align:left}
+.acBox{display:grid;grid-template-columns:1.1fr 1fr;width:min(100%,970px);border:1px solid #ffffff20;border-radius:26px;overflow:hidden;background:#151514;box-shadow:0 26px 90px #0006}
+.acHero{display:flex;flex-direction:column;justify-content:space-between;min-height:560px;background:linear-gradient(0deg,#070807e6,transparent 54%),url(hoop.webp) 51% 40%/cover;padding:36px}
 .acLogo{display:flex;align-items:center;gap:10px;font:italic 1000 32px/1 Arial;letter-spacing:-.06em}
 .acLogo img{width:36px;height:36px}
-.acSlogan{font-size:clamp(34px,4.6vw,64px);line-height:1.1;font-weight:1000;letter-spacing:-.05em;transform:skew(-7deg)}
-.acSlogan strong{color:#ff783e}
+.acSlogan{font-size:clamp(34px,4.2vw,54px);line-height:1.1;font-weight:1000;letter-spacing:-.05em;transform:skew(-7deg)}
+.acSlogan strong{color:#ff7139}
 #acForm{display:flex;flex-direction:column;justify-content:center;gap:17px;padding:clamp(24px,4vw,56px);margin:0;min-width:0}
 #acForm small{color:#ff925e;font:bold 12px monospace;letter-spacing:2px}
 #acForm h1{font:900 clamp(26px,3vw,36px)/1.15 system-ui,sans-serif;color:white;margin:0}
 #acGate #acForm p{margin:0;color:#b8bfca;font-size:14px;line-height:1.65}
 #acForm label{display:grid;gap:7px;color:#eee;font-size:14px;font-weight:650}
 #acForm [hidden],#acError:empty{display:none}
-#acForm input{background:#090b0f;color:white;min-width:0;width:100%;height:48px;border:1px solid #ffffff32;border-radius:10px;padding:0 13px;font-size:16px}
+#acForm input{background:#0c0d0c;color:white;min-width:0;width:100%;height:48px;border:1px solid #ffffff32;border-radius:10px;padding:0 13px;font-size:16px}
 #acForm input::placeholder{font-size:13px;color:#9fa4ab}
 #acForm :focus-visible{outline:2px solid #ff884f;outline-offset:3px}
-#acSubmit{width:100%;background:#ff7b43;color:#100e0b;font-weight:800;font-size:16px;border:none;border-radius:12px;min-height:50px;cursor:pointer}
+#acSubmit{width:100%;background:#ff703d;color:#100e0b;font-weight:800;font-size:16px;border:none;border-radius:12px;min-height:50px;cursor:pointer}
 #acSubmit:hover{background:#ff935f}
 #acSubmit:disabled{opacity:.64}
 #acError{font-size:14px;color:#ffab8d}
@@ -30,10 +30,18 @@ body:has(#acGate){display:block!important;background:#090a0d;margin:0;padding:0;
 @media(max-width:720px){
  #acGate{padding:max(12px,env(safe-area-inset-top)) 12px max(12px,env(safe-area-inset-bottom))}
  .acBox{grid-template-columns:1fr;max-width:460px;border-radius:19px}
- .acHero{min-height:clamp(122px,23svh,210px);padding:20px;background-position:center,center 23%}
+ .acHero{min-height:clamp(122px,23svh,210px);padding:20px;background-position:center,center 42%}
  .acLogo{font-size:22px}.acLogo img{width:24px;height:24px}
  .acSlogan{font-size:29px}
  #acForm{padding:22px;gap:13px}
  #acForm small{display:none}
  .acPanel{padding:18px}
+}
+.acLogo{gap:9px;font-family:"Arial Black",Arial,sans-serif;font-weight:1000;letter-spacing:-.07em}
+.acLogo img{width:1.42em;height:1.15em}
+.acHero{background-color:#10100f}
+#acSubmit{transition:background .15s}
+@media(max-width:720px){
+ .acHero{background-image:linear-gradient(90deg,#090a09 30%,transparent 74%),url(hoop.webp);background-size:cover,80% auto;background-position:center,145% 43%;background-repeat:no-repeat;min-height:clamp(164px,26svh,245px)}
+ .acSlogan{font-size:clamp(23px,7vw,32px)}
 }
