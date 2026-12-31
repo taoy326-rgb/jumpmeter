@@ -41,7 +41,9 @@
       <b>声音</b><div class="clipGrid">
       <label><input checked type="checkbox" id="clipOriginal"> 保留原声</label>
       <label><input checked type="checkbox" id="clipBeeps"> 04B 精密棘轮</label></div>
-      <p>女声仅播报起跳、落地，配合机械双击。关闭 04B 可只留原声。</p>
+      <p>女声仅播报起跳、落地。间隔不足 0.60 秒时，起跳改用机械提示，避免两句重叠。</p>
+      <div class="hlPicks"><button type="button" id="clipListen">▶ 试听本跳</button></div>
+      <p id="audioHint" role="status"></p>
       <b>画面信息</b><div class="clipGrid">
       <label><input checked type="checkbox" id="clipData"> 高度与计时</label>
       <label><input checked type="checkbox" id="clipMarks"> 标记关键帧</label>
@@ -75,7 +77,7 @@
     $('clipRun').textContent='生成视频 · '+n+' 跳';
     note(!mime?'此浏览器不支持画布视频录制，请换用支持 MediaRecorder 的浏览器。':!rows.length?'先标记起跳和落地帧。':!n?'请选择至少一跳。':'本机生成 '+(mime.includes('mp4')?'MP4':'WebM')+'，请保持页面在前台。'+(!series?.length?'没有姿态数据，骨架不可用。':''));
   }
-  $('clipOptions').onchange=update;
+  $('clipOptions').onchange=()=>{stopListen();update()};
   $('clipAll').onclick=()=>{
     const all=selected().length===rows.length;
     for(const input of $('clipList').querySelectorAll('input'))input.checked=!all;
@@ -102,6 +104,7 @@
   $('clipClose').onclick=()=>{if(busy)abort='已取消生成';else dlg.close()};
   dlg.oncancel=ev=>{if(busy){ev.preventDefault();abort='已取消生成'}};
   dlg.onclose=()=>{
+    stopListen();
     draftVideo.removeAttribute('src');draftVideo.load();draftRow=null;requested=null;
     $('clipNick').value='';reset();
   };
@@ -149,6 +152,8 @@
     for(const b of dlg.querySelectorAll('[data-ratio]'))b.setAttribute('aria-pressed',b.dataset.ratio===ratio);
     const picks=selected();
     const row=picks.includes(draftRow)?draftRow:picks[0];
+    if(hearing && hearing.row!==row)stopListen();
+    if(!hearing)showSound(row);
     $('hlPrev').hidden=$('hlNext').hidden=picks.length<2;
     canvas.hidden=scrub.hidden=!row;
     $('clipCaption').textContent=row?'正在读取画面…':'选择跳次后预览';
@@ -357,10 +362,70 @@
         out[k]+=fade*(pcm[i]+((pcm[i+1]||0)-pcm[i])*(f-i));
       }
     }
-    // For short flights, tighten the first word without moving either contact.
-    place(up,a,Math.min(1.14,Math.max(1,.5/Math.max(.1,b-a))));
+    // The first 120 ms contains the ratchet only. Keep both event clocks fixed.
+    place(b-a<.60-1e-6 ? up.subarray(0,2880) : up,a,1);
     place(down,b,1);
     return out;
+  }
+  let hearing=null;
+  const listen=$('clipListen'),hint=$('audioHint');
+  function showSound(row){
+    const original=$('clipOriginal').checked,cues=$('clipBeeps').checked;
+    listen.disabled=!row||!(original||cues);
+    const mode=!cues?'':mediaTimeAt(row.landing_frame)-mediaTimeAt(row.takeoff_frame)<.60-1e-6?'机械起跳 · 落地报点':'双报点';
+    hint.textContent=!row?'请先选择跳次':!original&&!cues?'将导出静音视频':'第 '+row.index+' 跳 · '+[original?'原声':'',mode].filter(Boolean).join(' + ');
+  }
+  function stopListen(){
+    const old=hearing;
+    hearing=null;
+    if(old)old.ac.close().catch(()=>{});
+    listen.textContent='▶ 试听本跳';
+    showSound(draftRow);
+  }
+  document.addEventListener('visibilitychange',()=>{if(document.hidden&&hearing)stopListen()});
+  listen.onclick=async()=>{
+    if(hearing){stopListen();return}
+    const row=draftRow;
+    if(!row||busy)return;
+    let ac;
+    const orig=$('clipOriginal').checked,cues=$('clipBeeps').checked;
+    try{
+      ac=new (window.AudioContext||window.webkitAudioContext)();
+      hearing={ac,row};
+      listen.textContent='■ 停止试听';
+      const start=Math.max(0,row.media_takeoff_s-.5);
+      const end=Math.min(video.duration,mediaTimeAt(row.landing_frame+1)+.5);
+      const len=Math.round((end-start)*hz);
+      if(!(len>0&&len<=hz*30))throw Error('所选区间过长或无效，无法试听');
+      await ac.resume();
+      if(hearing?.ac!==ac)return;
+      let src;
+      if(orig){
+        const input=clipOriginal||currentFile;
+        if(!input||input.size>128*1024*1024||video.duration>120)throw Error('长视频请关闭原声试听提示，或生成后试听完整混音');
+        hint.textContent='正在读取原声…';
+        const decoder=new OfflineAudioContext(2,1,hz);
+        src=await decoder.decodeAudioData(await input.arrayBuffer()).catch(()=>null);
+        if(hearing?.ac!==ac)return;
+        if(!src&&!cues)throw Error('未能读取原声，请检查原片音轨');
+      }
+      const fx=timer(row,start,len),buf=ac.createBuffer(2,len,hz);
+      for(let c=0;c<2;c++){
+        const raw=src?.getChannelData(Math.min(c,src.numberOfChannels-1)),out=buf.getChannelData(c);
+        const offset=Math.round(start*hz);
+        for(let j=0;j<len;j++)out[j]=mixSample(raw?.[offset+j]||0,fx[j]);
+      }
+      const node=ac.createBufferSource();node.buffer=buf;node.connect(ac.destination);
+      node.onended=()=>{if(hearing?.ac===ac)stopListen()};
+      hint.textContent=orig&&!src?'原声无法读取，仅播放提示音':'正在试听第 '+row.index+' 跳';
+      node.start();
+    }catch(e){
+      if(ac&&hearing?.ac!==ac)return;
+      stopListen();hint.textContent=e.message||'试听失败，请重试';
+    }
+  };
+  function mixSample(sample,fx){
+    return Math.max(-1,Math.min(1,sample+.85*fx*(1-Math.abs(sample))));
   }
   async function audioTrack(v,list,rate,source){
     let failure,desc,videoFrames=0,pos=0;
@@ -385,7 +450,7 @@
             const ch=source?.getChannelData(Math.min(c,source.numberOfChannels-1));
             for(let j=0;j<n;j++){
               const sample=ch?.[base+i+j]||0;
-              pcm[c*n+j]=Math.max(-1,Math.min(1,sample+.85*fx[i+j]*(1-Math.abs(sample))));
+              pcm[c*n+j]=mixSample(sample,fx[i+j]);
             }
           }
           const block=new AudioData({format:'f32-planar',sampleRate:hz,numberOfChannels:2,
@@ -503,7 +568,7 @@
   $('clipRun').onclick=async()=>{
     const list=selected(),src=video.currentSrc||video.src;
     if(busy||!list.length||!src)return;
-    busy=true;abort='';$('hlDraft').hidden=true;dlg.scrollTop=0;
+    stopListen();busy=true;abort='';$('hlDraft').hidden=true;dlg.scrollTop=0;
     $('clipClose').textContent='取消';$('clipOptions').hidden=$('clipRun').hidden=true;
     note('准备画面…');
     const v=document.createElement('video');
